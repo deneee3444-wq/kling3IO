@@ -80,6 +80,8 @@ def run_generation_job(
             },
             timeout=30,
         )
+        if not otp_req.ok:
+            append_log(job_id, f"OTP yaniti ({otp_req.status_code}): {otp_req.text}")
         otp_req.raise_for_status()
         append_log(job_id, "OTP kodu istendi, gelen kutusu bekleniyor...")
 
@@ -349,6 +351,15 @@ HTML_PAGE = r"""<!DOCTYPE html>
       color: var(--text-secondary);
       font-family: var(--font-mono);
       backdrop-filter: blur(12px);
+      max-width: 100%;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .chip span:not(.dot) {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     .chip .dot {
@@ -377,10 +388,17 @@ HTML_PAGE = r"""<!DOCTYPE html>
     @media (max-width: 1040px) {
       .shell {
         height: auto;
-        overflow: visible;
+        overflow-x: hidden;
+        overflow-y: visible;
+        padding: 12px;
       }
       .studio-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .cinema-screen {
+        flex: none;
+        aspect-ratio: 16 / 9;
+        min-height: 210px;
       }
     }
 
@@ -392,6 +410,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
       padding: 14px;
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
       min-height: 0;
+      min-width: 0;
+      max-width: 100%;
     }
 
     .section-label {
@@ -886,7 +906,9 @@ HTML_PAGE = r"""<!DOCTYPE html>
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      max-width: 520px;
+      min-width: 0;
+      flex: 1 1 200px;
+      max-width: 100%;
     }
 
     .btn-ghost {
@@ -919,7 +941,11 @@ HTML_PAGE = r"""<!DOCTYPE html>
       color: #a9b2c6;
       height: 76px;
       overflow-y: auto;
+      overflow-x: hidden;
+      overflow-wrap: anywhere;
+      word-break: break-word;
       flex-shrink: 0;
+      max-width: 100%;
     }
 
     .console-line.err {
