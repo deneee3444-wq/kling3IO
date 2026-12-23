@@ -11,7 +11,7 @@ from pathlib import Path
 import requests
 
 MAIL_WHITE_LIST_DOMAINS = [
-    "howtageek.com",
+    #"howtageek.com",
     "happypetcorner.com",
     "skinnytastea.com",
     "ambitiouskitchena.com",
