@@ -273,10 +273,11 @@ HTML_PAGE = r"""<!DOCTYPE html>
     }
 
     .shell {
-      max-width: 1420px;
+      max-width: 1440px;
       margin: 0 auto;
-      padding: 14px 20px 16px;
-      min-height: 100vh;
+      padding: 10px 18px 12px;
+      height: 100vh;
+      overflow: hidden;
       display: flex;
       flex-direction: column;
     }
@@ -286,11 +287,12 @@ HTML_PAGE = r"""<!DOCTYPE html>
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding-bottom: 12px;
-      margin-bottom: 14px;
+      gap: 10px;
+      padding-bottom: 8px;
+      margin-bottom: 10px;
       border-bottom: 1px solid var(--border-subtle);
       flex-wrap: wrap;
+      flex-shrink: 0;
     }
 
     .brand {
@@ -365,13 +367,18 @@ HTML_PAGE = r"""<!DOCTYPE html>
     /* Main Grid */
     .studio-grid {
       display: grid;
-      grid-template-columns: 420px 1fr;
-      gap: 16px;
+      grid-template-columns: 400px 1fr;
+      gap: 14px;
       align-items: stretch;
       flex: 1;
+      min-height: 0;
     }
 
     @media (max-width: 1040px) {
+      .shell {
+        height: auto;
+        overflow: visible;
+      }
       .studio-grid {
         grid-template-columns: 1fr;
       }
@@ -382,24 +389,25 @@ HTML_PAGE = r"""<!DOCTYPE html>
       border: 1px solid var(--border-subtle);
       border-radius: var(--radius-lg);
       backdrop-filter: blur(18px);
-      padding: 16px;
+      padding: 14px;
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+      min-height: 0;
     }
 
     .section-label {
-      font-size: 10.5px;
+      font-size: 10px;
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.08em;
       color: var(--text-secondary);
-      margin-bottom: 6px;
+      margin-bottom: 5px;
       display: flex;
       align-items: center;
       justify-content: space-between;
     }
 
     .field-group {
-      margin-bottom: 12px;
+      margin-bottom: 9px;
     }
 
     /* Segmented Mode Tabs */
@@ -419,9 +427,9 @@ HTML_PAGE = r"""<!DOCTYPE html>
       background: transparent;
       color: var(--text-secondary);
       font-family: var(--font-sans);
-      font-size: 12.5px;
+      font-size: 12px;
       font-weight: 600;
-      padding: 9px 8px;
+      padding: 6px 6px;
       border-radius: 10px;
       cursor: pointer;
       transition: all 0.18s ease;
@@ -460,13 +468,13 @@ HTML_PAGE = r"""<!DOCTYPE html>
       border: 1px dashed var(--border-strong);
       border-radius: var(--radius-md);
       background: rgba(10, 12, 18, 0.65);
-      min-height: 86px;
+      min-height: 66px;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       text-align: center;
-      padding: 10px;
+      padding: 8px;
       cursor: pointer;
       overflow: hidden;
       transition: border-color 0.2s ease, background 0.2s ease;
@@ -544,15 +552,16 @@ HTML_PAGE = r"""<!DOCTYPE html>
     /* Textarea */
     textarea {
       width: 100%;
-      min-height: 70px;
+      min-height: 54px;
+      height: 58px;
       resize: vertical;
       background: rgba(8, 9, 14, 0.85);
       border: 1px solid var(--border-subtle);
       border-radius: var(--radius-md);
       color: var(--text-primary);
       font-family: var(--font-sans);
-      font-size: 13.5px;
-      padding: 10px 12px;
+      font-size: 13px;
+      padding: 8px 10px;
       outline: none;
       transition: border-color 0.2s ease, box-shadow 0.2s ease;
     }
@@ -575,9 +584,9 @@ HTML_PAGE = r"""<!DOCTYPE html>
       background: rgba(10, 12, 18, 0.8);
       color: var(--text-secondary);
       font-family: var(--font-mono);
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 500;
-      padding: 7px 12px;
+      padding: 5px 10px;
       border-radius: var(--radius-sm);
       cursor: pointer;
       transition: all 0.15s ease;
@@ -603,11 +612,11 @@ HTML_PAGE = r"""<!DOCTYPE html>
     .range-wrap {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       background: rgba(8, 9, 14, 0.8);
       border: 1px solid var(--border-subtle);
       border-radius: var(--radius-md);
-      padding: 10px 14px;
+      padding: 7px 12px;
     }
 
     input[type="range"] {
@@ -733,28 +742,36 @@ HTML_PAGE = r"""<!DOCTYPE html>
     .stage-panel {
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
+      min-height: 0;
     }
 
     .cinema-screen {
       position: relative;
       width: 100%;
-      height: clamp(240px, 44vh, 420px);
+      flex: 1;
+      min-height: 180px;
       border-radius: var(--radius-md);
       background:
         radial-gradient(circle at 50% 45%, rgba(232, 184, 109, 0.07), transparent 65%),
         #050609;
       border: 1px solid var(--border-subtle);
       overflow: hidden;
-      display: grid;
-      place-items: center;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
 
     .cinema-screen video {
+      position: absolute;
+      inset: 0;
       width: 100%;
       height: 100%;
+      max-width: 100%;
+      max-height: 100%;
       object-fit: contain;
       background: #000;
+      display: block;
     }
 
     .empty-stage {
@@ -895,13 +912,14 @@ HTML_PAGE = r"""<!DOCTYPE html>
       background: #05060a;
       border: 1px solid var(--border-subtle);
       border-radius: var(--radius-md);
-      padding: 10px 12px;
+      padding: 8px 10px;
       font-family: var(--font-mono);
       font-size: 11px;
-      line-height: 1.5;
+      line-height: 1.45;
       color: #a9b2c6;
-      max-height: 110px;
+      height: 76px;
       overflow-y: auto;
+      flex-shrink: 0;
     }
 
     .console-line.err {
@@ -1048,7 +1066,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
             <h2 id="loadingTitle">Hazirlaniyor...</h2>
             <p id="loadingSub">Otomatik mail ve OTP dogrulamasi baslatildi.</p>
           </div>
-          <video id="resultVideo" class="hidden" controls autoplay loop playsinline></video>
+          <video id="resultVideo" class="hidden" controls autoplay muted loop playsinline></video>
         </div>
 
         <div class="stepper" id="stepper">
@@ -1239,8 +1257,13 @@ HTML_PAGE = r"""<!DOCTYPE html>
           const remoteUrl = (job.result_urls && job.result_urls[0]) || "";
 
           if (localSrc) {
-            el("resultVideo").src = localSrc;
-            el("resultVideo").classList.remove("hidden");
+            const vid = el("resultVideo");
+            vid.muted = true;
+            vid.controls = true;
+            vid.src = localSrc;
+            vid.classList.remove("hidden");
+            vid.load();
+            vid.play().catch(() => {});
             el("downloadBtn").href = localSrc;
           }
           el("resultUrlText").textContent = remoteUrl;
