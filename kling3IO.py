@@ -12,7 +12,7 @@ import requests
 
 MAIL_WHITE_LIST_DOMAINS = [
     #"howtageek.com",
-    "happypetcorner.com",
+    #"happypetcorner.com",
     "skinnytastea.com",
     "ambitiouskitchena.com",
     "bitesofwellnessa.com",
