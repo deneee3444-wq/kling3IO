@@ -1,0 +1,4 @@
+flask>=2.2.3
+requests>=2.31.0
+pysocks>=1.7.1
+gunicorn>=21.2.0
