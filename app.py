@@ -15,7 +15,6 @@ JOBS = {}
 JOBS_LOCK = threading.Lock()
 MAX_JOBS_KEPT = 200
 
-# --- Oran seçenekleri (6 adet: adaptive + 5 sabit oran) ---
 VALID_RATIOS = ["adaptive", "16:9", "9:16", "1:1", "4:3", "3:4"]
 
 
@@ -240,35 +239,24 @@ def run_generation_job(job_id, prompt, resolution, duration, ratio, use_proxy, s
 
 
 # ---------------------------------------------------------------------------
-# ===== İKON SİSTEMİ — TEK KAYNAK ==========================================
+# ===== İKON SİSTEMİ — TEK KAYNAK, TEK GEOMETRİ ============================
 # ---------------------------------------------------------------------------
 ICON_VIEW = 1024
-ICON_RADIUS = 236
+ICON_RADIUS = 232
 
-ICON_BG_TOP = "#2c2c34"
-ICON_BG_BOT = "#0b0b0f"
-ICON_AC_A = "#ff7a59"
+ICON_BG_TOP = "#1b1b22"
+ICON_BG_BOT = "#0a0a0e"
+ICON_AC_A = "#ff8a5b"
 ICON_AC_B = "#ffc46b"
+ICON_AC_C = "#ff5e7e"
+
+ICON_STROKE = 92
+ICON_PAD = 0.80
+ICON_APERTURE_R = 296
 
 
-def _icon_background(bleed=False):
-    r = 0 if bleed else ICON_RADIUS
-    return f"""
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0.4" y2="1">
-      <stop offset="0" stop-color="{ICON_BG_TOP}"/>
-      <stop offset="1" stop-color="{ICON_BG_BOT}"/>
-    </linearGradient>
-    <linearGradient id="fg" x1="0" y1="1" x2="1" y2="0">
-      <stop offset="0" stop-color="{ICON_AC_A}"/>
-      <stop offset="1" stop-color="{ICON_AC_B}"/>
-    </linearGradient>
-  </defs>
-  <rect x="0" y="0" width="{ICON_VIEW}" height="{ICON_VIEW}" rx="{r}" ry="{r}" fill="url(#bg)"/>"""
-
-
-def _icon_glyph(scale=1.0, stroke=104):
-    c = ICON_VIEW / 2
+def _icon_geometry(scale):
+    c = ICON_VIEW / 2.0
 
     def tx(x):
         return c + (x - c) * scale
@@ -276,40 +264,86 @@ def _icon_glyph(scale=1.0, stroke=104):
     def ty(y):
         return c + (y - c) * scale
 
-    lx = tx(372.0)
-    jx = tx(512.0)
-    ax = tx(686.0)
-    yt = ty(286.0)
-    ym = ty(512.0)
-    yb = ty(738.0)
+    spine_x = tx(384.0)
+    joint_x = tx(500.0)
+    arm_x = tx(672.0)
+    top_y = ty(300.0)
+    mid_y = ty(512.0)
+    bot_y = ty(724.0)
 
-    parts = [
-        f'<path d="M{lx:.1f} {yt:.1f} L{lx:.1f} {yb:.1f}" stroke="url(#fg)" stroke-width="{stroke:.0f}" stroke-linecap="round" fill="none"/>',
-        f'<path d="M{jx:.1f} {ym:.1f} L{ax:.1f} {yt:.1f}" stroke="url(#fg)" stroke-width="{stroke:.0f}" stroke-linecap="round" fill="none"/>',
-        f'<path d="M{jx:.1f} {ym:.1f} L{ax:.1f} {yb:.1f}" stroke="url(#fg)" stroke-width="{stroke:.0f}" stroke-linecap="round" fill="none"/>',
-    ]
+    return {
+        "spine": ((spine_x, top_y), (spine_x, bot_y)),
+        "arm_up": ((joint_x, mid_y), (arm_x, top_y)),
+        "arm_down": ((joint_x, mid_y), (arm_x, bot_y)),
+        "aperture_c": (c, c),
+        "aperture_r": tx(c + ICON_APERTURE_R) - c,
+    }
+
+
+def _icon_defs(bleed=False):
+    r = 0 if bleed else ICON_RADIUS
+    return f"""
+  <defs>
+    <linearGradient id="kbg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="{ICON_BG_TOP}"/>
+      <stop offset="1" stop-color="{ICON_BG_BOT}"/>
+    </linearGradient>
+    <linearGradient id="kfg" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="{ICON_AC_A}"/>
+      <stop offset="0.52" stop-color="{ICON_AC_B}"/>
+      <stop offset="1" stop-color="{ICON_AC_C}"/>
+    </linearGradient>
+    <linearGradient id="kring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.02"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="{ICON_VIEW}" height="{ICON_VIEW}" rx="{r}" ry="{r}" fill="url(#kbg)"/>"""
+
+
+def _icon_glyph_svg(scale):
+    g = _icon_geometry(scale)
+    w = ICON_STROKE
+    cap = w / 2.0
+    parts = []
+
+    cx, cy = g["aperture_c"]
+    parts.append(
+        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{g["aperture_r"]:.1f}" '
+        f'fill="none" stroke="url(#kring)" stroke-width="20"/>'
+    )
+
+    for name in ("spine", "arm_up", "arm_down"):
+        (x1, y1), (x2, y2) = g[name]
+        dx, dy = x2 - x1, y2 - y1
+        ln = (dx * dx + dy * dy) ** 0.5 or 1.0
+        ux, uy = dx / ln, dy / ln
+        sx, sy = x1 + ux * cap, y1 + uy * cap
+        ex, ey = x2 - ux * cap, y2 - uy * cap
+        parts.append(
+            f'<path d="M{sx:.1f} {sy:.1f} L{ex:.1f} {ey:.1f}" stroke="url(#kfg)" '
+            f'stroke-width="{w}" stroke-linecap="round" fill="none"/>'
+        )
+
+    jx, jy = g["arm_up"][0]
+    parts.append(
+        f'<circle cx="{jx:.1f}" cy="{jy:.1f}" r="{cap:.1f}" fill="url(#kfg)"/>'
+    )
     return "\n  ".join(parts)
 
 
 def icon_svg(variant="standard"):
-    if variant == "maskable":
-        bg = _icon_background(bleed=True)
-        glyph = _icon_glyph(scale=0.72, stroke=118)
-    elif variant == "tight":
-        bg = _icon_background()
-        glyph = _icon_glyph(scale=1.06, stroke=124)
-    else:
-        bg = _icon_background()
-        glyph = _icon_glyph(scale=1.0, stroke=104)
-
+    scale = ICON_PAD
+    bleed = variant == "maskable"
+    bg_top, bg_bot = ICON_BG_TOP, ICON_BG_BOT
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {ICON_VIEW} {ICON_VIEW}" '
         f'width="{ICON_VIEW}" height="{ICON_VIEW}" shape-rendering="geometricPrecision">'
-        f"{bg}\n  {glyph}\n</svg>"
+        f"{_icon_defs(bleed)}\n  {_icon_glyph_svg(scale)}\n</svg>"
     )
 
 
-def icon_svg_data_uri(variant="standard"):
+def icon_svg_data_uri(variant="standard", theme="dark"):
     from urllib.parse import quote
 
     return "data:image/svg+xml," + quote(icon_svg(variant), safe="")
@@ -319,8 +353,13 @@ _PNG_CACHE = {}
 _PNG_LOCK = threading.Lock()
 
 
-def render_icon_png(size=192, variant="standard", rounded=True):
-    key = (size, variant, rounded)
+def _hex_rgb(h):
+    h = h.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def render_icon_png(size=192, variant="standard", rounded=True, theme="dark"):
+    key = (size, variant, rounded, theme)
     with _PNG_LOCK:
         if key in _PNG_CACHE:
             return _PNG_CACHE[key]
@@ -334,8 +373,8 @@ def render_icon_png(size=192, variant="standard", rounded=True):
         img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
 
-        top = (44, 44, 52)
-        bot = (11, 11, 15)
+        top = _hex_rgb(ICON_BG_TOP)
+        bot = _hex_rgb(ICON_BG_BOT)
         for y in range(S):
             t = y / max(S - 1, 1)
             col = tuple(int(top[i] + (bot[i] - top[i]) * t) for i in range(3))
@@ -347,56 +386,58 @@ def render_icon_png(size=192, variant="standard", rounded=True):
             ImageDraw.Draw(mask).rounded_rectangle([0, 0, S - 1, S - 1], radius=radius, fill=255)
             img.putalpha(mask)
 
-        if variant == "maskable":
-            scale, stroke = 0.72, 118
-        elif variant == "tight":
-            scale, stroke = 1.06, 124
-        else:
-            scale, stroke = 1.0, 104
+        g = _icon_geometry(ICON_PAD)
 
-        c = ICON_VIEW / 2
+        def px(x):
+            return x / ICON_VIEW * S
 
-        def tx(x):
-            return (c + (x - c) * scale) / ICON_VIEW * S
+        def py(y):
+            return y / ICON_VIEW * S
 
-        def ty(y):
-            return (c + (y - c) * scale) / ICON_VIEW * S
+        acx, acy = g["aperture_c"]
+        ar = g["aperture_r"]
+        ring_col = (255, 255, 255, 26)
+        d.ellipse(
+            [px(acx - ar), py(acy - ar), px(acx + ar), py(acy + ar)],
+            outline=ring_col, width=max(1, int(20 / ICON_VIEW * S)),
+        )
 
-        lx = tx(372.0)
-        jx = tx(512.0)
-        ax = tx(686.0)
-        yt = ty(286.0)
-        ym = ty(512.0)
-        yb = ty(738.0)
-
-        w = int(stroke / ICON_VIEW * S)
-        cap = w / 2
-
-        fg_a = (255, 122, 89)
-        fg_b = (255, 196, 107)
+        w = max(1, int(ICON_STROKE / ICON_VIEW * S))
+        cap = w / 2.0
+        fg_a = _hex_rgb(ICON_AC_A)
+        fg_m = _hex_rgb(ICON_AC_B)
+        fg_c = _hex_rgb(ICON_AC_C)
 
         def blend(t):
-            return tuple(int(fg_a[i] + (fg_b[i] - fg_a[i]) * t) for i in range(3)) + (255,)
+            if t < 0.52:
+                u = t / 0.52
+                return tuple(int(fg_a[i] + (fg_m[i] - fg_a[i]) * u) for i in range(3)) + (255,)
+            u = (t - 0.52) / 0.48
+            return tuple(int(fg_m[i] + (fg_c[i] - fg_m[i]) * u) for i in range(3)) + (255,)
 
-        d.line([(lx, yt + cap), (lx, yb - cap)], fill=fg_a + (255,), width=w)
-        d.ellipse([lx - cap, yt - cap, lx + cap, yt + cap], fill=fg_a + (255,))
-        d.ellipse([lx - cap, yb - cap, lx + cap, yb + cap], fill=fg_a + (255,))
-
-        def arm(x1, y1, x2, y2):
-            steps = 56
+        def seg(p1, p2):
+            x1, y1 = px(p1[0]), py(p1[1])
+            x2, y2 = px(p2[0]), py(p2[1])
+            dx, dy = x2 - x1, y2 - y1
+            ln = (dx * dx + dy * dy) ** 0.5 or 1.0
+            ux, uy = dx / ln, dy / ln
+            sx, sy = x1 + ux * cap, y1 + uy * cap
+            ex, ey = x2 - ux * cap, y2 - uy * cap
+            steps = 72
             for i in range(steps):
-                t0 = i / steps
-                t1 = (i + 1) / steps
-                mx0 = x1 + (x2 - x1) * t0
-                my0 = y1 + (y2 - y1) * t0
-                mx1 = x1 + (x2 - x1) * t1
-                my1 = y1 + (y2 - y1) * t1
+                t0, t1 = i / steps, (i + 1) / steps
+                mx0, my0 = sx + (ex - sx) * t0, sy + (ey - sy) * t0
+                mx1, my1 = sx + (ex - sx) * t1, sy + (ey - sy) * t1
                 d.line([(mx0, my0), (mx1, my1)], fill=blend(t0), width=w)
-            d.ellipse([x1 - cap, y1 - cap, x1 + cap, y1 + cap], fill=blend(0))
-            d.ellipse([x2 - cap, y2 - cap, x2 + cap, y2 + cap], fill=blend(1))
+            d.ellipse([sx - cap, sy - cap, sx + cap, sy + cap], fill=blend(0))
+            d.ellipse([ex - cap, ey - cap, ex + cap, ey + cap], fill=blend(1))
 
-        arm(jx, ym, ax, yt)
-        arm(jx, ym, ax, yb)
+        seg(*g["spine"])
+        seg(*g["arm_up"])
+        seg(*g["arm_down"])
+
+        jx, jy = g["arm_up"][0]
+        d.ellipse([px(jx) - cap, py(jy) - cap, px(jx) + cap, py(jy) + cap], fill=blend(0))
 
         out = img.resize((size, size), Image.LANCZOS)
         buf = BytesIO()
@@ -442,8 +483,8 @@ def _svg_response(svg, cache="public, max-age=86400"):
     return Response(svg, mimetype="image/svg+xml", headers={"Cache-Control": cache})
 
 
-def _png_or_svg(size, variant, rounded, fallback_svg):
-    png = render_icon_png(size, variant, rounded)
+def _png_or_svg(size, variant, rounded, fallback_svg, theme="dark"):
+    png = render_icon_png(size, variant, rounded, theme)
     if png:
         return Response(png, mimetype="image/png", headers={"Cache-Control": "public, max-age=86400"})
     return _svg_response(fallback_svg)
@@ -461,12 +502,12 @@ def app_icon_maskable_svg():
 
 @app.route("/icon-tight.svg")
 def app_icon_tight_svg():
-    return _svg_response(icon_svg("tight"))
+    return _svg_response(icon_svg("standard"))
 
 
 @app.route("/favicon.svg")
 def favicon_svg():
-    return _svg_response(icon_svg("tight"))
+    return _svg_response(icon_svg("standard"))
 
 
 @app.route("/favicon.ico")
@@ -479,7 +520,7 @@ def favicon():
         sizes = [16, 32, 48]
         images = []
         for s in sizes:
-            data = render_icon_png(s, "tight" if s <= 32 else "standard", rounded=True)
+            data = render_icon_png(s, "standard", rounded=True)
             if data:
                 images.append(Image.open(BytesIO(data)).convert("RGBA"))
         if images:
@@ -489,12 +530,12 @@ def favicon():
                             headers={"Cache-Control": "public, max-age=86400"})
     except Exception:
         pass
-    return _svg_response(icon_svg("tight"))
+    return _svg_response(icon_svg("standard"))
 
 
 @app.route("/favicon-32.png")
 def favicon_32():
-    return _png_or_svg(32, "tight", True, icon_svg("tight"))
+    return _png_or_svg(32, "standard", True, icon_svg("standard"))
 
 
 @app.route("/apple-touch-icon.png")
@@ -537,6 +578,7 @@ def index():
         HTML_PAGE,
         proxy_default=kling3IO.PROXY_MODE,
         ICON_STD_DATA_URI=icon_svg_data_uri("standard"),
+        ICON_LIGHT_DATA_URI=icon_svg_data_uri("standard", "light"),
     )
 
 
@@ -680,7 +722,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <link rel="shortcut icon" href="/favicon.ico" />
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 <link rel="apple-touch-icon-precomposed" href="/apple-touch-icon-precomposed.png" />
-<link rel="mask-icon" href="/favicon.svg" color="#ff7a59" />
+<link rel="mask-icon" href="/favicon.svg" color="#ff8a5b" />
 <link rel="manifest" href="/manifest.webmanifest" />
 
 <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -700,7 +742,7 @@ try {
 
 <style>
   /* ===================================================================
-     TASARIM TOKENLARI — light/dark her yere otomatik uygulanır
+     TASARIM TOKENLARI
      =================================================================== */
   :root, html[data-theme="dark"] {
     color-scheme: dark;
@@ -729,11 +771,17 @@ try {
     --err:       #ff6b6b;
     --err-soft:  rgba(255, 107, 107, 0.16);
 
-    --stage:     #050506;
+    --stage:     #08080b;
+    --stage-vid: #000000;
     --stage-tx:  #fafafa;
-    --stage-tx2: rgba(250, 250, 250, 0.55);
+    --stage-tx2: rgba(250, 250, 250, 0.58);
     --stage-ln:  rgba(255, 255, 255, 0.10);
-    --stage-ctl: rgba(11, 11, 13, 0.82);
+    --stage-ctl: rgba(11, 11, 13, 0.78);
+    --stage-veil: rgba(6, 6, 9, 0.62);
+    --stage-ic:  rgba(255, 255, 255, 0.06);
+    --stage-icb: rgba(255, 255, 255, 0.10);
+    --stage-ict: rgba(255, 255, 255, 0.44);
+    --stage-ring: rgba(255, 255, 255, 0.12);
 
     --shadow:    0 10px 34px rgba(0, 0, 0, 0.30);
     --shadow-lg: 0 18px 50px rgba(0, 0, 0, 0.42);
@@ -779,11 +827,17 @@ try {
     --err:       #e5484d;
     --err-soft:  rgba(229, 72, 77, 0.13);
 
-    --stage:     #0b0b0f;
-    --stage-tx:  #fafafa;
-    --stage-tx2: rgba(250, 250, 250, 0.55);
-    --stage-ln:  rgba(255, 255, 255, 0.12);
-    --stage-ctl: rgba(11, 11, 13, 0.82);
+    --stage:     #dfe1ea;
+    --stage-vid: #f7f8fb;
+    --stage-tx:  #14141c;
+    --stage-tx2: rgba(20, 20, 28, 0.62);
+    --stage-ln:  rgba(12, 14, 26, 0.14);
+    --stage-ctl: rgba(255, 255, 255, 0.86);
+    --stage-veil: rgba(226, 228, 237, 0.72);
+    --stage-ic:  rgba(12, 14, 26, 0.05);
+    --stage-icb: rgba(12, 14, 26, 0.10);
+    --stage-ict: rgba(12, 14, 26, 0.48);
+    --stage-ring: rgba(12, 14, 26, 0.14);
 
     --shadow:    0 8px 26px rgba(16, 24, 40, 0.08);
     --shadow-lg: 0 16px 44px rgba(16, 24, 40, 0.14);
@@ -793,30 +847,38 @@ try {
   *, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html { -webkit-text-size-adjust: 100%; }
 
+  /* ---------- SAYFA KAYDIRMA (mobil uyumlu) ---------- */
   html, body {
     margin: 0; padding: 0;
     width: 100%; max-width: 100%;
-    overflow-x: hidden;
-    overflow-x: clip;
   }
-  html { overflow-y: auto; }
+
+  html {
+    height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scroll-behavior: smooth;
+    -webkit-overflow-scrolling: touch;
+  }
 
   body {
-    min-height: 100vh;
+    min-height: 100%;
     min-height: 100dvh;
-    min-height: -webkit-fill-available;
     background-color: var(--bg);
     color: var(--tx);
     font-family: var(--sans);
     font-size: clamp(13.5px, 3.6vw, 16px);
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
-    overscroll-behavior-y: none;
+    overflow-x: hidden;
+    overflow-y: visible;
+    overscroll-behavior-y: auto;
+    touch-action: pan-y;
     background-image:
       radial-gradient(60vw 60vw at 8% -10%, color-mix(in srgb, var(--ac) 14%, transparent), transparent 70%),
       radial-gradient(50vw 50vw at 100% 0%, color-mix(in srgb, var(--ac-2) 10%, transparent), transparent 72%);
     background-repeat: no-repeat;
-    background-attachment: fixed;
+    background-attachment: scroll;
     transition: background-color .28s ease, color .28s ease;
     -webkit-overflow-scrolling: touch;
   }
@@ -835,9 +897,7 @@ try {
   }
 
   .app {
-    min-height: 100vh;
     min-height: 100dvh;
-    min-height: -webkit-fill-available;
     width: 100%;
     display: flex;
     flex-direction: column;
@@ -1034,7 +1094,7 @@ try {
     pointer-events: none;
   }
 
-  /* ---------- SEGMENTED (3 kolon) ---------- */
+  /* ---------- SEGMENTED ---------- */
   .seg {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1068,7 +1128,7 @@ try {
   @media (hover: hover) { .seg button:hover:not(.on) { color: var(--tx); } }
   @media (max-width: 340px) { .seg button { font-size: 11.5px; padding: 6px 2px; } }
 
-  /* ---------- ORAN IZGARASI (6 seçenek, mobil uyumlu) ---------- */
+  /* ---------- ORAN IZGARASI ---------- */
   .ratio-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1223,6 +1283,7 @@ try {
     backdrop-filter: blur(8px);
     max-width: calc(100% - 16px);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    transition: background-color .28s ease, color .28s ease;
   }
   .drop .x {
     position: absolute; top: 6px; right: 6px; z-index: 4;
@@ -1233,6 +1294,7 @@ try {
     background: var(--stage-ctl);
     color: var(--stage-tx);
     backdrop-filter: blur(8px);
+    transition: background-color .28s ease, color .28s ease;
   }
   .drop .x svg { width: 13px; height: 13px; }
 
@@ -1313,6 +1375,9 @@ try {
     min-width: 0; width: 100%;
   }
 
+  /* ===================================================================
+     SAHNE / MEDIA PLAYER
+     =================================================================== */
   .screen {
     position: relative;
     overflow: hidden;
@@ -1322,52 +1387,70 @@ try {
     box-shadow: var(--shadow);
     width: 100%;
     aspect-ratio: 16 / 10;
-    display: grid;
-    place-items: center;
     min-height: 0;
+    isolation: isolate;
+    transition: background-color .28s ease, border-color .28s ease, box-shadow .28s ease;
   }
   @media (min-width: 860px) { .screen { aspect-ratio: 4 / 3; } }
 
   .screen .stage-media {
     position: absolute;
     inset: 0;
+    z-index: 1;
     width: 100%;
     height: 100%;
     display: none;
-    z-index: 1;
+    background: var(--stage-vid);
+    transition: background-color .28s ease;
   }
   .screen.has-media .stage-media { display: block; }
-  .screen.has-media .smsg#stageIdle { display: none; }
 
   .screen video {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: contain;
-    background: #000;
+    background: var(--stage-vid);
     display: block;
+    transition: background-color .28s ease;
   }
+
+  .screen .smsg#stageIdle {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: clamp(16px, 4vw, 22px);
+    pointer-events: none;
+  }
+  .screen.has-media .smsg#stageIdle { display: none; }
 
   .screen .overlay {
     position: absolute;
     inset: 0;
+    z-index: 3;
     display: none;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     text-align: center;
     padding: clamp(16px, 4vw, 22px);
-    background: linear-gradient(180deg, rgba(5,5,6,.35), rgba(5,5,6,.78));
-    backdrop-filter: blur(2px);
-    -webkit-backdrop-filter: blur(2px);
-    z-index: 3;
+    background: var(--stage-veil);
+    backdrop-filter: blur(10px) saturate(120%);
+    -webkit-backdrop-filter: blur(10px) saturate(120%);
     color: var(--stage-tx);
+    transition: background-color .28s ease, color .28s ease;
   }
   .screen.working .overlay { display: flex; }
 
   .ring {
     width: 44px; height: 44px; margin: 0 auto 14px;
     border-radius: 50%;
-    border: 3px solid rgba(255,255,255,.10);
+    border: 3px solid var(--stage-ring);
     border-top-color: var(--ac);
     animation: spin .8s linear infinite;
   }
@@ -1375,7 +1458,6 @@ try {
 
   .smsg {
     text-align: center;
-    padding: clamp(16px, 4vw, 22px);
     max-width: 100%;
     width: 100%;
     color: var(--stage-tx);
@@ -1399,9 +1481,10 @@ try {
     margin: 0 auto 14px;
     border-radius: 32%;
     display: grid; place-items: center;
-    background: rgba(255,255,255,.05);
-    border: 1px solid rgba(255,255,255,.09);
-    color: rgba(255,255,255,.42);
+    background: var(--stage-ic);
+    border: 1px solid var(--stage-icb);
+    color: var(--stage-ict);
+    transition: background-color .28s ease, border-color .28s ease, color .28s ease;
   }
   .idle svg { width: 24px; height: 24px; }
 
@@ -1418,11 +1501,25 @@ try {
     animation: blink 1.1s ease-in-out infinite;
   }
 
+  /* ---------- LİSTELER + LOG KUTUSU ---------- */
   .jlist {
     display: flex; flex-direction: column;
     gap: clamp(9px, 2.6vw, 10px);
     width: 100%;
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
   }
+  .ggrid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: clamp(10px, 2.8vw, 12px);
+    width: 100%;
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
+  }
+  @media (min-width: 520px) { .ggrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (min-width: 980px) { .ggrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
   .jcard {
     display: flex; align-items: center;
     gap: clamp(9px, 2.8vw, 11px);
@@ -1492,32 +1589,25 @@ try {
   .sq[disabled] { opacity: .35; cursor: not-allowed; }
 
   .logs {
-    max-height: clamp(130px, 26vh, 172px);
+    max-height: clamp(160px, 30vh, 240px);
     overflow-y: auto; overflow-x: hidden;
-    padding: 11px 12px;
+    padding: 12px 13px;
     border-radius: var(--r-in);
     border: 1px solid var(--ln);
     background: var(--bg-3);
     font-family: var(--mono);
-    font-size: clamp(10px, 2.8vw, 10.5px);
-    line-height: 1.7;
+    font-size: clamp(10.5px, 2.9vw, 11px);
+    line-height: 1.72;
     color: var(--tx-2);
     overflow-wrap: anywhere;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
+    touch-action: pan-y;
+    scroll-padding-block: 8px;
     transition: background-color .28s ease, border-color .28s ease, color .28s ease;
   }
   .logs .e { color: var(--err); }
   .logs .ok { color: var(--ok); }
-
-  .ggrid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: clamp(10px, 2.8vw, 12px);
-    width: 100%;
-  }
-  @media (min-width: 520px) { .ggrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (min-width: 980px) { .ggrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
   .gcard {
     background: var(--bg-2);
@@ -1533,13 +1623,16 @@ try {
     width: 100%;
     aspect-ratio: 16 / 9;
     background: var(--stage);
+    transition: background-color .28s ease;
   }
   .gvid-wrap video {
-    position: absolute; inset: 0;
+    position: absolute;
+    inset: 0;
     width: 100%; height: 100%;
     object-fit: contain;
-    background: #000;
+    background: var(--stage-vid);
     display: block;
+    transition: background-color .28s ease;
   }
   .gbody {
     padding: clamp(11px, 3vw, 13px);
@@ -1642,12 +1735,15 @@ try {
   .toast .t { font-weight: 700; }
   .toast .s { font-size: 12px; font-weight: 400; color: var(--tx-2); margin-top: 2px; }
 
+  /* ---------- MOBİL ---------- */
   @media (max-width: 759px) {
     .cols { display: flex; flex-direction: column; gap: 12px; }
     .cols > .stack:first-child { order: 2; }
     .cols > .stack:last-child { order: 1; }
     .stack { gap: 12px; }
-    .screen { aspect-ratio: 16 / 10; height: auto; max-height: 44vh; }
+    .screen { aspect-ratio: 16 / 10; height: auto; }
+    .wrap { padding-bottom: calc(104px + var(--sb)); }
+    .logs { max-height: 34vh; }
   }
   @media (max-width: 420px) {
     .bar-in { padding: 8px 12px; gap: 7px; }
@@ -1732,7 +1828,6 @@ try {
   </header>
 
   <main class="wrap">
-    <!-- ============ CREATE ============ -->
     <section class="view on" id="view-create">
       <div class="cols">
         <div class="stack">
@@ -1760,7 +1855,6 @@ try {
               </div>
             </div>
 
-            <!-- ===== ORAN: 6 SEÇENEK ===== -->
             <div class="row">
               <span class="label">En / Boy Oranı</span>
               <div class="ratio-grid" id="ratioGrid">
@@ -1815,19 +1909,19 @@ try {
         <div class="stack">
           <div class="screen" id="screen">
             <div class="stage-media" id="stageMedia"></div>
-            <div class="overlay" id="stageOverlay">
-              <div class="ring"></div>
-              <div class="smsg">
-                <div class="h" id="overlayTitle">Çalışıyor</div>
-                <div class="p" id="overlaySub">Lütfen bekle...</div>
-              </div>
-            </div>
             <div class="smsg" id="stageIdle">
               <div class="idle">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>
               </div>
               <div class="h" id="screenTitle">Hazır</div>
               <div class="p" id="screenSub">Prompt yaz ve oluştur</div>
+            </div>
+            <div class="overlay" id="stageOverlay">
+              <div class="ring"></div>
+              <div class="smsg">
+                <div class="h" id="overlayTitle">Çalışıyor</div>
+                <div class="p" id="overlaySub">Lütfen bekle...</div>
+              </div>
             </div>
           </div>
 
@@ -1845,7 +1939,6 @@ try {
       </div>
     </section>
 
-    <!-- ============ TASKS ============ -->
     <section class="view" id="view-tasks">
       <div class="stack">
         <div class="sec-head">
@@ -1868,7 +1961,6 @@ try {
       </div>
     </section>
 
-    <!-- ============ GALLERY ============ -->
     <section class="view" id="view-gallery">
       <div class="stack">
         <div class="sec-head">
@@ -1934,14 +2026,8 @@ let jobsLoading = false;
 let scrolling = false;
 let scrollStopT = null;
 
-/* ---------- YATAY TAŞMA KİLİDİ ---------- */
-function lockHorizontalOverflow() {
-  const de = document.documentElement;
-  document.body.style.overflowX = de.scrollWidth > de.clientWidth + 1 ? 'hidden' : '';
-}
-window.addEventListener('resize', () => { lockHorizontalOverflow(); paintRange(durRange); }, { passive: true });
-window.addEventListener('orientationchange', () => setTimeout(lockHorizontalOverflow, 120));
-lockHorizontalOverflow();
+/* ---------- YATAY TAŞMA — sadece CSS ile, JS müdahalesi yok ---------- */
+window.addEventListener('resize', () => paintRange(durRange), { passive: true });
 
 /* ---------- THEME ---------- */
 function applyTheme(next) {
@@ -1949,6 +2035,8 @@ function applyTheme(next) {
   try { localStorage.setItem('k3t', next); } catch (e) {}
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', next === 'light' ? '#f2f3f7' : '#0e0e12');
+  const mark = document.querySelector('.mark');
+  if (mark) mark.src = next === 'light' ? '{{ ICON_LIGHT_DATA_URI }}' : '{{ ICON_STD_DATA_URI }}';
 }
 $('#themeBtn').addEventListener('click', () => {
   const cur = document.documentElement.getAttribute('data-theme') || 'dark';
@@ -1975,9 +2063,9 @@ function toast(title, sub, kind) {
 
 /* ---------- SCROLL STATE ---------- */
 window.addEventListener('scroll', () => {
-  scrolling = true;
+  if (!scrolling) scrolling = true;
   clearTimeout(scrollStopT);
-  scrollStopT = setTimeout(() => { scrolling = false; }, 220);
+  scrollStopT = setTimeout(() => { scrolling = false; }, 180);
 }, { passive: true });
 
 /* ---------- NAV ---------- */
@@ -1989,7 +2077,6 @@ function setView(v) {
   window.scrollTo({ top: 0, behavior: 'auto' });
   if (v === 'gallery') syncGallery();
   if (v !== 'create') refreshJobs();
-  lockHorizontalOverflow();
 }
 $$('#nav button, #rail button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
 
@@ -2005,7 +2092,7 @@ function segInit(id, key) {
 }
 segInit('#resSeg', 'res');
 
-/* ---------- ORAN (6 seçenek) ---------- */
+/* ---------- ORAN ---------- */
 $('#ratioGrid').addEventListener('click', (e) => {
   const btn = e.target.closest('.ratio-btn');
   if (!btn) return;
@@ -2136,10 +2223,14 @@ function showStageVideo(url) {
   const v = ensureStageVideo();
   const absUrl = new URL(url, location.origin).href;
 
-  $('#screen').classList.add('has-media');
-  $('#screen').classList.remove('working');
+  const screen = $('#screen');
+  screen.classList.add('has-media');
+  screen.classList.remove('working');
 
-  if (v.dataset.curUrl === absUrl) return;
+  if (v.dataset.curUrl === absUrl && v.readyState >= 1) {
+    return;
+  }
+
   v.dataset.curUrl = absUrl;
   v.src = absUrl;
   try { v.load(); } catch (e) {}
@@ -2153,10 +2244,23 @@ function showStageVideo(url) {
 function clearStageVideo() {
   const screen = $('#screen');
   screen.classList.remove('has-media', 'working');
-  if (stageVideo) {
-    try { stageVideo.pause(); stageVideo.removeAttribute('src'); stageVideo.load(); } catch (e) {}
-    stageVideo.dataset.curUrl = '';
+
+  const holder = $('#stageMedia');
+  if (holder) {
+    Array.from(holder.querySelectorAll('video')).forEach(v => {
+      try {
+        v.pause();
+        v.removeAttribute('src');
+        v.load();
+      } catch (e) {}
+      v.remove();
+    });
   }
+  if (stageVideo && document.body.contains(stageVideo)) {
+    try { stageVideo.pause(); stageVideo.removeAttribute('src'); stageVideo.load(); } catch (e) {}
+  }
+  stageVideo = null;
+
   state.renderedVideoUrl = null;
   $('#screenTitle').textContent = 'Hazır';
   $('#screenSub').textContent = 'Prompt yaz ve oluştur';
@@ -2295,7 +2399,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /* ===================================================================
-   GÖREV LİSTESİ — KEYED / RECONCILE
+   GÖREV LİSTESİ
    =================================================================== */
 function jobsSignature(jobs) {
   return jobs.map(j =>
@@ -2322,7 +2426,6 @@ async function refreshJobs() {
     }
     paintBadges();
   } catch (e) {
-    // sessiz
   } finally {
     jobsLoading = false;
   }
@@ -2486,7 +2589,7 @@ $('#clearAll').addEventListener('click', async () => {
 });
 
 /* ===================================================================
-   GALERİ — KEYED / RECONCILE
+   GALERİ
    =================================================================== */
 function createGalleryCard(job) {
   const el = document.createElement('div');
