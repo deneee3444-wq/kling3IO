@@ -14,7 +14,6 @@ BASE_DIR = Path(__file__).resolve().parent
 JOBS = {}
 JOBS_LOCK = threading.Lock()
 MAX_JOBS_KEPT = 200
-POLL_INTERVAL_MS = 1500
 
 
 # ---------------------------------------------------------------------------
@@ -52,7 +51,6 @@ def serialize_job(job):
     else:
         payload["poll_elapsed"] = 0
 
-    # dosya adlarını dışarı sızdırmamak için temizle
     payload.pop("start_file_data", None)
     payload.pop("end_file_data", None)
     return payload
@@ -404,7 +402,6 @@ def api_generate():
             "logs": [],
             "error": None,
         }
-        # eski görevleri kırp
         if len(JOBS) > MAX_JOBS_KEPT:
             ordered = sorted(JOBS.values(), key=lambda x: x["created_at"])
             for old in ordered[: len(JOBS) - MAX_JOBS_KEPT]:
@@ -544,20 +541,35 @@ HTML_PAGE = r"""<!DOCTYPE html>
 
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html { -webkit-text-size-adjust: 100%; }
-  html, body { margin: 0; padding: 0; width: 100%; max-width: 100%; overflow-x: hidden; }
+  html {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    overflow-y: scroll;
+    overflow-x: clip;
+    touch-action: pan-y;
+    scroll-behavior: auto;
+  }
   body {
-    min-height: 100dvh;
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    min-height: 100vh;
+    overflow-x: clip;
     background: var(--bg);
     color: var(--tx);
     font-family: var(--sans);
     font-size: 15px;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
-    overscroll-behavior-y: none;
+    overscroll-behavior-y: auto;
+    background-attachment: scroll;
     background-image:
       radial-gradient(60vw 60vw at 8% -10%, color-mix(in srgb, var(--ac) 14%, transparent), transparent 70%),
       radial-gradient(50vw 50vw at 100% 0%, color-mix(in srgb, var(--ac-2) 10%, transparent), transparent 72%);
-    background-attachment: fixed;
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
+    overflow-anchor: none;
   }
   button, input, textarea { font: inherit; color: inherit; }
   button { touch-action: manipulation; }
@@ -567,7 +579,12 @@ HTML_PAGE = r"""<!DOCTYPE html>
   svg { display: block; }
 
   /* ===== SHELL ===== */
-  .app { min-height: 100dvh; display: flex; flex-direction: column; }
+  .app {
+    min-height: 100vh;
+    min-height: -webkit-fill-available;
+    display: flex;
+    flex-direction: column;
+  }
 
   .bar {
     position: sticky; top: 0; z-index: 50;
@@ -624,7 +641,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .btn-i.bad:hover { color: var(--err); border-color: var(--err); }
   .btn-i.good:hover { color: var(--ac); border-color: var(--ac); }
 
-  /* desktop nav */
   .rail { display: none; }
   @media (min-width: 760px) {
     .rail {
@@ -658,10 +674,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .wrap {
     flex: 1; width: 100%;
     max-width: 1120px; margin: 0 auto;
-    padding: 14px 16px 22px;
-    padding-bottom: calc(22px + 78px + var(--sb));
+    padding: 14px 16px;
+    padding-bottom: calc(96px + var(--sb));
   }
-  @media (min-width: 760px) { .wrap { padding-bottom: 36px; } }
+  @media (min-width: 760px) { .wrap { padding-bottom: 40px; } }
 
   .view { display: none; }
   .view.on { display: block; animation: enter .26s cubic-bezier(.2,.8,.3,1); }
@@ -738,6 +754,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   input[type=range] {
     -webkit-appearance: none; appearance: none;
     flex: 1; min-width: 0; height: 30px; background: transparent; outline: none;
+    touch-action: pan-y;
   }
   input[type=range]::-webkit-slider-runnable-track {
     height: 4px; border-radius: 99px;
@@ -838,6 +855,14 @@ HTML_PAGE = r"""<!DOCTYPE html>
   /* ===== LAYOUT ===== */
   .cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
   @media (min-width: 760px) { .cols { grid-template-columns: minmax(0, 1fr) 384px; gap: 20px; } }
+
+  @media (max-width: 759px) {
+    .cols { display: flex; flex-direction: column; }
+    .cols > .stack:first-child { order: 2; }
+    .cols > .stack:last-child { order: 1; }
+    .screen { aspect-ratio: 16 / 9; }
+  }
+
   .stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 
   /* ===== SCREEN ===== */
@@ -931,6 +956,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     color: var(--tx-2);
     overflow-wrap: anywhere;
     -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
   }
   .logs .e { color: var(--err); }
 
@@ -998,8 +1024,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
     border: 1px solid var(--ln-2);
     box-shadow: 0 14px 40px rgba(0,0,0,.42);
     font-size: 13px; font-weight: 500; text-align: center; color: var(--tx);
-    opacity: 0; visibility: hidden; transform: translateX(-50%) translateY(-14px) scale(.96);
+    opacity: 0; visibility: hidden;
+    transform: translateX(-50%) translateY(-14px) scale(.96);
     transition: opacity .24s ease, transform .26s cubic-bezier(.2,1.1,.4,1), visibility .24s;
+    pointer-events: none;
   }
   .toast.show { opacity: 1; visibility: visible; transform: translateX(-50%) translateY(0) scale(1); }
   .toast.bad { border-color: color-mix(in srgb, var(--err) 55%, transparent); color: var(--err); }
@@ -1222,6 +1250,8 @@ const state = {
 let pollTimer = null;
 let polling = false;
 let jobsLoading = false;
+let scrolling = false;
+let scrollStopT = null;
 
 /* ---------- THEME ---------- */
 $('#themeBtn').addEventListener('click', () => {
@@ -1244,13 +1274,20 @@ function toast(title, sub, kind) {
   toastT = setTimeout(() => el.classList.remove('show'), 2600);
 }
 
+/* ---------- SCROLL STATE ---------- */
+window.addEventListener('scroll', () => {
+  scrolling = true;
+  clearTimeout(scrollStopT);
+  scrollStopT = setTimeout(() => { scrolling = false; }, 180);
+}, { passive: true });
+
 /* ---------- NAV ---------- */
 function setView(v) {
+  if (state.view === v) return;
   state.view = v;
   $$('.view').forEach(x => x.classList.toggle('on', x.id === 'view-' + v));
   $$('#nav button, #rail button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   if (v !== 'create') refreshJobs();
-  window.scrollTo({ top: 0 });
 }
 $$('#nav button, #rail button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
 
@@ -1434,10 +1471,7 @@ async function pollTick() {
     const job = await r.json();
     if (job.error) { stopPolling(); return; }
 
-    if (state.activeJob !== jobId || document.hidden) {
-      // kullanıcı başka göreve geçti ya da sekme gizli
-      if (document.hidden) return;
-    }
+    if (state.activeJob !== jobId) return;
 
     paintTrack(job.step, job.status);
     paintStatus(job.status, job.step_label);
@@ -1535,6 +1569,8 @@ function statusLabel(s) {
 function renderJobs() {
   const list = $('#jobList');
   const empty = $('#tasksEmpty');
+  const y = window.scrollY;
+
   $('#tasksMeta').textContent = state.jobs.length + ' görev';
   if (!state.jobs.length) {
     list.innerHTML = '';
@@ -1565,6 +1601,8 @@ function renderJobs() {
       </div>
     `;
   }).join('');
+
+  requestAnimationFrame(() => window.scrollTo(0, y));
 }
 
 $('#jobList').addEventListener('click', async (e) => {
@@ -1619,7 +1657,9 @@ $('#clearAll').addEventListener('click', async () => {
 function renderGallery() {
   const grid = $('#galleryGrid');
   const empty = $('#galleryEmpty');
+  const y = window.scrollY;
   const done = state.jobs.filter(j => j.status === 'completed' && (j.local_videos || []).length);
+
   $('#galleryMeta').textContent = done.length + ' video';
   if (!done.length) {
     grid.innerHTML = '';
@@ -1637,6 +1677,8 @@ function renderGallery() {
       </div>
     </div>
   `).join('');
+
+  requestAnimationFrame(() => window.scrollTo(0, y));
 }
 
 $('#galleryGrid').addEventListener('click', async (e) => {
@@ -1674,7 +1716,7 @@ function paintBadges() {
 $('#proxyToggle').checked = {{ 'true' if proxy_default else 'false' }};
 refreshJobs();
 setInterval(() => {
-  if (!document.hidden && !polling) refreshJobs();
+  if (!document.hidden && !polling && !scrolling) refreshJobs();
 }, 6000);
 </script>
 </body>
@@ -1682,7 +1724,7 @@ setInterval(() => {
 
 
 # ---------------------------------------------------------------------------
-# ENTRY POINT — tek iş parçacıklı bloklamayı önlemek için threaded=True
+# ENTRY POINT
 # ---------------------------------------------------------------------------
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000, threaded=True, debug=False)
