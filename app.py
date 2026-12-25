@@ -15,6 +15,9 @@ JOBS = {}
 JOBS_LOCK = threading.Lock()
 MAX_JOBS_KEPT = 200
 
+# --- Oran seçenekleri (6 adet: adaptive + 5 sabit oran) ---
+VALID_RATIOS = ["adaptive", "16:9", "9:16", "1:1", "4:3", "3:4"]
+
 
 # ---------------------------------------------------------------------------
 # JOB STATE HELPERS
@@ -75,6 +78,7 @@ def run_generation_job(job_id, prompt, resolution, duration, ratio, use_proxy, s
         kling3IO.PROXY_MODE = bool(use_proxy)
         update_job(job_id, status="running", step="auth", step_label="Hesap & OTP alınıyor")
         append_log(job_id, f"Proxy Mode: {'AÇIK (socks5h -rotate)' if use_proxy else 'KAPALI'}")
+        append_log(job_id, f"Parametreler: {resolution} | {duration}sn | {ratio}")
 
         ua, sec_ch_ua = kling3IO.random_chrome_profile()
         device_id = kling3IO.secrets.token_hex(32)
@@ -237,7 +241,6 @@ def run_generation_job(job_id, prompt, resolution, duration, ratio, use_proxy, s
 
 # ---------------------------------------------------------------------------
 # ===== İKON SİSTEMİ — TEK KAYNAK ==========================================
-# Tüm ikonlar (sekme, uygulama, apple, PWA, maskable) bu tek geometriden üretilir.
 # ---------------------------------------------------------------------------
 ICON_VIEW = 1024
 ICON_RADIUS = 236
@@ -489,6 +492,11 @@ def favicon():
     return _svg_response(icon_svg("tight"))
 
 
+@app.route("/favicon-32.png")
+def favicon_32():
+    return _png_or_svg(32, "tight", True, icon_svg("tight"))
+
+
 @app.route("/apple-touch-icon.png")
 @app.route("/apple-touch-icon-precomposed.png")
 def apple_touch_icon():
@@ -529,7 +537,6 @@ def index():
         HTML_PAGE,
         proxy_default=kling3IO.PROXY_MODE,
         ICON_STD_DATA_URI=icon_svg_data_uri("standard"),
-        ICON_TIGHT_DATA_URI=icon_svg_data_uri("tight"),
     )
 
 
@@ -541,7 +548,11 @@ def api_generate():
         duration = int(request.form.get("duration", 6))
     except ValueError:
         duration = 6
+
     ratio = request.form.get("ratio", "adaptive")
+    if ratio not in VALID_RATIOS:
+        ratio = "adaptive"
+
     use_proxy = request.form.get("proxy_mode", "1") == "1"
 
     start_file_data = None
@@ -664,9 +675,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <meta name="color-scheme" content="dark light" />
 <title>Kling 3</title>
 
-<!-- SEKME İKONU — tek kaynaklı SVG, her boyutta aynı görünür -->
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
 <link rel="shortcut icon" href="/favicon.ico" />
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
@@ -1025,6 +1034,7 @@ try {
     pointer-events: none;
   }
 
+  /* ---------- SEGMENTED (3 kolon) ---------- */
   .seg {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1057,6 +1067,62 @@ try {
   .seg button.on { background: var(--bg-2); color: var(--tx); box-shadow: var(--shadow); }
   @media (hover: hover) { .seg button:hover:not(.on) { color: var(--tx); } }
   @media (max-width: 340px) { .seg button { font-size: 11.5px; padding: 6px 2px; } }
+
+  /* ---------- ORAN IZGARASI (6 seçenek, mobil uyumlu) ---------- */
+  .ratio-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: clamp(6px, 2vw, 8px);
+    width: 100%;
+  }
+  @media (min-width: 560px) {
+    .ratio-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  }
+  .ratio-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 10px 4px 9px;
+    min-height: 62px;
+    border-radius: var(--r-in);
+    border: 1px solid var(--ln);
+    background: var(--bg-3);
+    color: var(--tx-2);
+    font-family: var(--mono);
+    font-size: clamp(9.5px, 2.6vw, 11px);
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    line-height: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: border-color .16s ease, background-color .2s ease, color .2s ease, transform .12s ease;
+  }
+  .ratio-btn:active { transform: scale(.96); }
+  .ratio-btn.on {
+    border-color: var(--ac);
+    background: var(--ac-soft);
+    color: var(--ac);
+  }
+  @media (hover: hover) {
+    .ratio-btn:hover:not(.on) {
+      color: var(--tx);
+      border-color: var(--ln-2);
+      background: var(--bg-hover);
+    }
+  }
+  .ratio-btn .box {
+    width: auto;
+    height: 22px;
+    aspect-ratio: 1 / 1;
+    border-radius: 3px;
+    border: 1.5px solid currentColor;
+    opacity: .75;
+    flex: 0 0 auto;
+  }
+  .ratio-btn.on .box { opacity: 1; }
 
   .dur { display: flex; align-items: center; gap: clamp(10px, 3vw, 15px); width: 100%; }
   .dur b {
@@ -1107,6 +1173,7 @@ try {
     border: 3px solid var(--ac);
   }
 
+  /* ---------- DROPS ---------- */
   .drops {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1246,7 +1313,6 @@ try {
     min-width: 0; width: 100%;
   }
 
-  /* ---------- SCREEN (video alanı) ---------- */
   .screen {
     position: relative;
     overflow: hidden;
@@ -1444,7 +1510,6 @@ try {
   .logs .e { color: var(--err); }
   .logs .ok { color: var(--ok); }
 
-  /* ---------- GALERİ ---------- */
   .ggrid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -1594,6 +1659,8 @@ try {
     .mark { width: 28px; height: 28px; }
     .drop { height: 108px; }
     .sq { width: 40px; height: 40px; }
+    .ratio-btn { min-height: 58px; gap: 6px; padding: 9px 3px 8px; }
+    .ratio-btn .box { height: 19px; }
   }
   @media (max-width: 340px) {
     :root { --gut: 10px; }
@@ -1609,6 +1676,9 @@ try {
     .nav button svg { width: 18px; height: 18px; }
     .jtagrow { gap: 4px; }
     .tg { font-size: 8.5px; padding: 2px 5px; }
+    .ratio-grid { gap: 5px; }
+    .ratio-btn { min-height: 54px; font-size: 9px; gap: 5px; padding: 8px 2px 7px; }
+    .ratio-btn .box { height: 16px; }
   }
   @media (max-width: 900px) and (orientation: landscape) and (max-height: 500px) {
     .screen { max-height: 68vh; }
@@ -1634,7 +1704,6 @@ try {
 <div class="app">
   <header class="bar">
     <div class="bar-in">
-      <!-- Uygulama ikonu: sekme ikonuyla BİREBİR AYNI SVG -->
       <img class="mark" src="{{ ICON_STD_DATA_URI }}" alt="Kling 3" width="34" height="34" />
       <div class="brand">
         <b>Kling 3</b>
@@ -1671,8 +1740,8 @@ try {
             <div class="row">
               <span class="label">Prompt</span>
               <div class="ta-wrap">
-                <textarea id="prompt" placeholder="Bir güneşli sahilde yürüyen kadın, sinematik ışık, yavaş hareket..." rows="4"></textarea>
-                <span class="ta-n" id="cnt">0</span>
+                <textarea id="prompt" placeholder="Bir güneşli sahilde yürüyen kadın, sinematik ışık, yavaş hareket..." rows="4">hello</textarea>
+                <span class="ta-n" id="cnt">5</span>
               </div>
             </div>
             <div class="row">
@@ -1690,14 +1759,20 @@ try {
                 <input type="range" id="durRange" min="3" max="10" step="1" value="6" aria-label="Süre" />
               </div>
             </div>
+
+            <!-- ===== ORAN: 6 SEÇENEK ===== -->
             <div class="row">
-              <span class="label">Oran</span>
-              <div class="seg" id="ratioSeg">
-                <button data-v="16:9" class="on">16:9</button>
-                <button data-v="9:16">9:16</button>
-                <button data-v="1:1">1:1</button>
+              <span class="label">En / Boy Oranı</span>
+              <div class="ratio-grid" id="ratioGrid">
+                <button type="button" class="ratio-btn on" data-ratio="adaptive"><span class="box" style="aspect-ratio:16/9"></span>adaptive</button>
+                <button type="button" class="ratio-btn" data-ratio="16:9"><span class="box" style="aspect-ratio:16/9"></span>16:9</button>
+                <button type="button" class="ratio-btn" data-ratio="9:16"><span class="box" style="aspect-ratio:9/16"></span>9:16</button>
+                <button type="button" class="ratio-btn" data-ratio="1:1"><span class="box" style="aspect-ratio:1/1"></span>1:1</button>
+                <button type="button" class="ratio-btn" data-ratio="4:3"><span class="box" style="aspect-ratio:4/3"></span>4:3</button>
+                <button type="button" class="ratio-btn" data-ratio="3:4"><span class="box" style="aspect-ratio:3/4"></span>3:4</button>
               </div>
             </div>
+
             <div class="row">
               <span class="label">Görseller (opsiyonel)</span>
               <div class="drops">
@@ -1840,7 +1915,7 @@ const $$ = (s) => Array.from(document.querySelectorAll(s));
 const state = {
   view: 'create',
   res: '480P',
-  ratio: '16:9',
+  ratio: 'adaptive',
   duration: 6,
   startFile: null,
   endFile: null,
@@ -1929,7 +2004,14 @@ function segInit(id, key) {
   });
 }
 segInit('#resSeg', 'res');
-segInit('#ratioSeg', 'ratio');
+
+/* ---------- ORAN (6 seçenek) ---------- */
+$('#ratioGrid').addEventListener('click', (e) => {
+  const btn = e.target.closest('.ratio-btn');
+  if (!btn) return;
+  state.ratio = btn.dataset.ratio;
+  $('#ratioGrid').querySelectorAll('.ratio-btn').forEach(x => x.classList.toggle('on', x === btn));
+});
 
 /* ---------- PROMPT ---------- */
 $('#prompt').addEventListener('input', (e) => { $('#cnt').textContent = e.target.value.length; });
@@ -2029,7 +2111,7 @@ function esc(s) {
 }
 
 /* ===================================================================
-   ANA SAHNE VİDEOSU — element bir kez yaratılır, src asla yeniden atanmaz
+   ANA SAHNE VİDEOSU
    =================================================================== */
 let stageVideo = null;
 
@@ -2057,7 +2139,7 @@ function showStageVideo(url) {
   $('#screen').classList.add('has-media');
   $('#screen').classList.remove('working');
 
-  if (v.dataset.curUrl === absUrl) return;   // aynı video → dokunma, oynatım devam eder
+  if (v.dataset.curUrl === absUrl) return;
   v.dataset.curUrl = absUrl;
   v.src = absUrl;
   try { v.load(); } catch (e) {}
@@ -2099,12 +2181,12 @@ genBtn.addEventListener('click', async () => {
   if (state.endFile) fd.append('end_image', state.endFile);
 
   genBtn.disabled = true;
-  toast('Görev başlatılıyor', 'Bağlanıyor...');
+  toast('Görev başlatılıyor', state.ratio + ' · ' + state.res + ' · ' + state.duration + 'sn');
 
   try {
     const res = await fetch('/api/generate', { method: 'POST', body: fd });
-    if (!res.ok) throw new Error('Sunucu hatası: ' + res.status);
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || ('Sunucu hatası: ' + res.status));
 
     state.activeJob = data.job_id;
     state.renderedJobId = null;
@@ -2213,12 +2295,8 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /* ===================================================================
-   GÖREV LİSTESİ — KEYED / RECONCILE GÜNCELLEMESİ
-   Her <div class="jcard"> job.id ile bir kez oluşur, sonra sadece
-   içindeki metin/sınıflar yamanır. innerHTML ile toplu yıkım YOK.
+   GÖREV LİSTESİ — KEYED / RECONCILE
    =================================================================== */
-const jobKey = (id) => 'jobcard-' + id;
-
 function jobsSignature(jobs) {
   return jobs.map(j =>
     [j.id, j.status, j.elapsed, (j.local_videos || []).length, j.step_label].join(':')
@@ -2268,6 +2346,7 @@ function createJobCard(job) {
         <span class="tg" data-f="status"></span>
         <span class="tg" data-f="mode"></span>
         <span class="tg" data-f="res"></span>
+        <span class="tg" data-f="ratio"></span>
         <span class="tg" data-f="dur"></span>
       </div>
       <div class="jp" data-f="prompt"></div>
@@ -2281,8 +2360,7 @@ function createJobCard(job) {
 
 function patchJobCard(el, job) {
   const q = (f) => el.querySelector('[data-f="' + f + '"]');
-  const active = state.activeJob === job.id;
-  el.classList.toggle('on', active);
+  el.classList.toggle('on', state.activeJob === job.id);
   el.dataset.id = job.id;
 
   const st = q('status');
@@ -2293,13 +2371,13 @@ function patchJobCard(el, job) {
 
   q('mode').textContent = job.mode_label || '';
   q('res').textContent = job.resolution || '';
+  q('ratio').textContent = job.ratio || '';
   q('dur').textContent = job.duration + 'sn';
   q('prompt').textContent = (job.prompt || '').slice(0, 80) || '(boş)';
   q('meta').textContent = (job.task_id ? job.task_id : '—') + ' · ' + job.elapsed + 's';
 
   const del = el.querySelector('[data-del]');
-  const canDel = !(job.status === 'running' || job.status === 'queued');
-  del.disabled = !canDel;
+  del.disabled = !!(job.status === 'running' || job.status === 'queued');
   del.dataset.del = job.id;
 }
 
@@ -2315,30 +2393,25 @@ function syncJobList() {
   }
   empty.style.display = 'none';
 
-  // Mevcut kartları id ile eşle
   const existing = new Map();
   Array.from(list.children).forEach(ch => {
     if (ch.dataset && ch.dataset.id) existing.set(ch.dataset.id, ch);
   });
 
-  const desiredIds = state.jobs.map(j => j.id);
-  const desiredSet = new Set(desiredIds);
+  const desiredSet = new Set(state.jobs.map(j => j.id));
+  existing.forEach((node, id) => { if (!desiredSet.has(id)) node.remove(); });
 
-  // Fazlalıkları kaldır
-  existing.forEach((node, id) => {
-    if (!desiredSet.has(id)) node.remove();
-  });
-
-  // Sıraya göre yamanmış kartları yerleştir
   state.jobs.forEach((job, idx) => {
     let el = existing.get(job.id);
     if (!el) {
       el = createJobCard(job);
       existing.set(job.id, el);
-    } else {
-      patchJobCard(el, job);
     }
-    if (!el._patched) { patchJobCard(el, job); el._patched = true; }
+    const sig = [job.id, job.status, job.elapsed, (job.local_videos || []).length, job.step_label].join(':');
+    if (el._sig !== sig) {
+      patchJobCard(el, job);
+      el._sig = sig;
+    }
     const cur = list.children[idx];
     if (cur !== el) list.insertBefore(el, cur || null);
   });
@@ -2413,12 +2486,8 @@ $('#clearAll').addEventListener('click', async () => {
 });
 
 /* ===================================================================
-   GALERİ — KEYED / RECONCILE GÜNCELLEMESİ
-   Kartlar job.id ile bir kez yaratılır; <video> elemanı korunur.
-   Böylece izlerken refresh, videoyu baştan başlatmaz.
+   GALERİ — KEYED / RECONCILE
    =================================================================== */
-const galleryKey = (id) => 'gcard-' + id;
-
 function createGalleryCard(job) {
   const el = document.createElement('div');
   el.className = 'gcard';
@@ -2460,7 +2529,7 @@ function patchGalleryCard(el, job) {
   }
   el.querySelector('[data-f="prompt"]').textContent = (job.prompt || '').slice(0, 60);
   el.querySelector('[data-f="meta"]').textContent =
-    (job.resolution || '') + ' · ' + job.duration + 'sn · ' + job.elapsed + 's';
+    (job.resolution || '') + ' · ' + (job.ratio || '') + ' · ' + job.duration + 'sn · ' + job.elapsed + 's';
   const del = el.querySelector('[data-del]');
   if (del) del.dataset.del = job.id;
 }
@@ -2480,30 +2549,21 @@ function syncGallery() {
   $('#galleryMeta').textContent = done.length + ' video';
 
   if (!done.length) {
-    // Tamamlanmış video yoksa kartları kaldır (boş durumu göster)
     Array.from(grid.children).forEach(ch => ch.remove());
     empty.style.display = '';
     return;
   }
   empty.style.display = 'none';
 
-  // Galeri görünmüyorsa DOM kurma (boşuna <video> oluşturmayalım)
-  if (state.view !== 'gallery') {
-    // ancak mevcut kartların sırası/temizliği bozulmasın diye sadece var olandan fazlaları at
-    return;
-  }
+  if (state.view !== 'gallery') return;
 
   const existing = new Map();
   Array.from(grid.children).forEach(ch => {
     if (ch.dataset && ch.dataset.id) existing.set(ch.dataset.id, ch);
   });
 
-  const desiredIds = done.map(j => j.id);
-  const desiredSet = new Set(desiredIds);
-
-  existing.forEach((node, id) => {
-    if (!desiredSet.has(id)) node.remove();
-  });
+  const desiredSet = new Set(done.map(j => j.id));
+  existing.forEach((node, id) => { if (!desiredSet.has(id)) node.remove(); });
 
   done.forEach((job, idx) => {
     let el = existing.get(job.id);
@@ -2513,7 +2573,6 @@ function syncGallery() {
     } else {
       patchGalleryCard(el, job);
     }
-    if (!el._patched) { patchGalleryCard(el, job); el._patched = true; }
     const cur = grid.children[idx];
     if (cur !== el) grid.insertBefore(el, cur || null);
   });
@@ -2548,18 +2607,12 @@ function paintBadges() {
   });
 }
 
-/* ===================================================================
-   ANKET DÖNGÜSÜ — 3 saniyeye ZORLA refresh YOK
-   1) Aktif görev yokken daha seyrek (12 sn) ve sadece kullanıcı
-      ilgili sekmede + sayfa scroll etmiyorsa çekilir.
-   2) Video oynuyorsa hiç dokunulmaz (sync fonksiyonları zaten
-      elementleri koruyor ama yine de gereksiz isteği azaltıyoruz).
-   =================================================================== */
+/* ---------- ANKET DÖNGÜSÜ ---------- */
 function scheduleJobsRefresh(delay) {
   clearTimeout(jobsTimer);
   jobsTimer = setTimeout(async () => {
-    const shouldSkip = document.hidden || polling || scrolling ||
-      document.querySelector('video:not([paused])');
+    const playing = document.querySelector('video:not([paused])');
+    const shouldSkip = document.hidden || polling || scrolling || !!playing;
     if (!shouldSkip) await refreshJobs();
     scheduleJobsRefresh(12000);
   }, delay);
@@ -2567,6 +2620,7 @@ function scheduleJobsRefresh(delay) {
 
 /* ---------- INIT ---------- */
 $('#proxyToggle').checked = {{ 'true' if proxy_default else 'false' }};
+$('#cnt').textContent = String($('#prompt').value.length);
 refreshJobs();
 scheduleJobsRefresh(6000);
 </script>
