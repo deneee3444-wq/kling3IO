@@ -215,45 +215,38 @@ def run_generation_job(job_id, prompt, resolution, duration, ratio, use_proxy, s
 
 
 # ---------------------------------------------------------------------------
-# Tek ikon (sekme ikonu = uygulama ikonu)
+# TEK KAYNAK İKON: sekme ikonu == uygulama ikonu == manifest ikonu
 # ---------------------------------------------------------------------------
 APP_ICON_SVG = r"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#111827"/>
-      <stop offset="0.55" stop-color="#0b1020"/>
-      <stop offset="1" stop-color="#05060a"/>
+    <linearGradient id="ib" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1c1917"/>
+      <stop offset="1" stop-color="#0c0a09"/>
     </linearGradient>
-    <linearGradient id="aur" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#f7d79a"/>
-      <stop offset="0.45" stop-color="#eab86c"/>
-      <stop offset="1" stop-color="#7b6bff"/>
+    <linearGradient id="ia" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#f0a35e"/>
+      <stop offset="1" stop-color="#e2703a"/>
     </linearGradient>
-    <radialGradient id="glow" cx="0.3" cy="0.2" r="0.9">
-      <stop offset="0" stop-color="#eab86c" stop-opacity="0.55"/>
-      <stop offset="1" stop-color="#eab86c" stop-opacity="0"/>
-    </radialGradient>
   </defs>
-  <rect width="256" height="256" rx="60" fill="url(#bg)"/>
-  <rect width="256" height="256" rx="60" fill="url(#glow)"/>
-  <circle cx="128" cy="128" r="96" fill="none" stroke="url(#aur)" stroke-width="6" stroke-opacity="0.32"/>
-  <path d="M92 74h22v50l52-50h30l-56 52 58 56h-31l-53-52v52H92z" fill="url(#aur)"/>
-  <circle cx="72" cy="74" r="7" fill="#eab86c" fill-opacity="0.85"/>
-  <circle cx="184" cy="182" r="7" fill="#7b6bff" fill-opacity="0.85"/>
+  <rect width="256" height="256" rx="58" fill="url(#ib)"/>
+  <circle cx="128" cy="128" r="84" fill="none" stroke="#e2703a" stroke-opacity="0.22" stroke-width="5"/>
+  <rect x="92" y="86" width="16" height="84" rx="8" fill="url(#ia)"/>
+  <path d="M116 128 L164 86 M116 128 L166 170" stroke="url(#ia)" stroke-width="16"
+        stroke-linecap="round" fill="none"/>
+  <circle cx="182" cy="84" r="9" fill="#f5f5f4"/>
 </svg>"""
-
-ICON_PNG_TEMPLATE = None  # PNG, Pillow varsa üretilir; yoksa SVG fallback dönülür
 
 MANIFEST = {
     "id": "k3l",
-    "name": "K3 Render Studio",
+    "name": "Kling 3 Stüdyo",
     "short_name": "K3",
     "start_url": "/",
     "display": "standalone",
-    "background_color": "#05060a",
-    "theme_color": "#05060a",
+    "background_color": "#f7f4ef",
+    "theme_color": "#1c1917",
     "icons": [
         {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"},
+        {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
         {"src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png"},
     ],
 }
@@ -269,30 +262,34 @@ def render_icon_png(size=180):
         s = size * scale
         img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
-        radius = int(s * 0.234)
+        radius = int(s * 0.226)
 
         for y in range(s):
             t = y / s
-            r = int(17 + (5 - 17) * t)
-            g = int(24 + (6 - 24) * t)
-            b = int(39 + (10 - 39) * t)
+            r = int(28 + (12 - 28) * t)
+            g = int(25 + (10 - 25) * t)
+            b = int(23 + (9 - 23) * t)
             d.line([(0, y), (s, y)], fill=(r, g, b, 255))
 
         mask = Image.new("L", (s, s), 0)
         ImageDraw.Draw(mask).rounded_rectangle([0, 0, s - 1, s - 1], radius=radius, fill=255)
         img.putalpha(mask)
 
-        d.rounded_rectangle(
-            [int(s * 0.04), int(s * 0.04), int(s * 0.96), int(s * 0.96)],
-            radius=int(radius * 0.85),
-            outline=(234, 184, 108, 90),
-            width=int(s * 0.016),
+        accent = (226, 112, 58, 255)
+        light = (240, 163, 94, 255)
+        d.rectangle([int(s * 0.36), int(s * 0.336), int(s * 0.422), int(s * 0.664)], fill=light)
+        d.line(
+            [(int(s * 0.453), int(s * 0.5)), (int(s * 0.641), int(s * 0.336))],
+            fill=accent,
+            width=int(s * 0.062),
         )
-        gold = (234, 184, 108, 255)
-        d.rectangle([int(s * 0.36), int(s * 0.29), int(s * 0.445), int(s * 0.72)], fill=gold)
-        d.line([int(s * 0.445), int(s * 0.505), int(s * 0.63), int(s * 0.29)], fill=gold, width=int(s * 0.086))
-        d.line([int(s * 0.445), int(s * 0.505), int(s * 0.65), int(s * 0.72)], fill=(123, 117, 255, 255), width=int(s * 0.086))
-        d.ellipse([int(s * 0.245), int(s * 0.255), int(s * 0.305), int(s * 0.315)], fill=gold)
+        d.line(
+            [(int(s * 0.453), int(s * 0.5)), (int(s * 0.648), int(s * 0.664))],
+            fill=accent,
+            width=int(s * 0.062),
+        )
+        cx, cy, rr = int(s * 0.711), int(s * 0.328), int(s * 0.035)
+        d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], fill=(245, 245, 244, 255))
 
         out = img.resize((size, size), Image.LANCZOS)
         buf = BytesIO()
@@ -459,17 +456,16 @@ def serve_video(filename):
 
 
 # ---------------------------------------------------------------------------
-# Arayüz
+# ARAYÜZ — sıfırdan yeni tasarım (editoryal, açık tema + koyu tema)
 # ---------------------------------------------------------------------------
 HTML_PAGE = r"""<!DOCTYPE html>
-<html lang="tr" data-theme="dark">
+<html lang="tr" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#05060a" />
-<title>K3 Render Studio</title>
+<meta name="theme-color" content="#f7f4ef" />
+<title>Kling 3 Stüdyo</title>
 
-<!-- Sekme ikonu ve uygulama ikonu AYNI kaynaktan -->
 <link rel="icon" type="image/svg+xml" href="/icon.svg" />
 <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
 <link rel="shortcut icon" href="/favicon.ico" />
@@ -478,646 +474,521 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="K3" />
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
 
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
 
 <style>
   :root {
-    --bg: #05060a;
-    --bg-2: #0a0c14;
-    --surface: rgba(17, 20, 30, 0.78);
-    --surface-2: rgba(24, 28, 40, 0.72);
-    --stroke: rgba(255, 255, 255, 0.08);
-    --stroke-2: rgba(255, 255, 255, 0.16);
-    --text: #f4f6fb;
-    --text-2: #9aa3b8;
-    --text-3: #616b80;
-    --gold: #eab86c;
-    --gold-2: #f7d79a;
-    --violet: #7b6bff;
-    --ok: #34d399;
-    --err: #f87171;
-    --r-xl: 22px;
-    --r-lg: 16px;
-    --r-md: 12px;
-    --r-sm: 9px;
-    --sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --paper: #f7f4ef;
+    --paper-2: #fffdfa;
+    --ink: #1c1917;
+    --ink-2: #57534e;
+    --ink-3: #a8a29e;
+    --line: #e7e1d9;
+    --line-2: #d6cec3;
+    --accent: #e2703a;
+    --accent-2: #f0a35e;
+    --ok: #2f9e6b;
+    --err: #c2410c;
+    --shadow-sm: 0 1px 2px rgba(28, 25, 23, 0.05);
+    --shadow-md: 0 8px 30px rgba(28, 25, 23, 0.08);
+    --shadow-lg: 0 24px 60px rgba(28, 25, 23, 0.14);
+    --r: 14px;
+    --r-sm: 10px;
+    --sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --serif: 'Fraunces', Georgia, serif;
     --mono: 'JetBrains Mono', ui-monospace, monospace;
-    --shadow: 0 26px 70px rgba(0, 0, 0, 0.55);
     --safe-b: env(safe-area-inset-bottom, 0px);
+  }
+  html[data-theme="dark"] {
+    --paper: #0c0a09;
+    --paper-2: #171412;
+    --ink: #f5f5f4;
+    --ink-2: #b8b2aa;
+    --ink-3: #6d655e;
+    --line: #26221f;
+    --line-2: #3a342e;
+    --accent: #f0834a;
+    --accent-2: #f0a35e;
+    --ok: #4ade80;
+    --err: #fb7185;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-md: 0 8px 30px rgba(0, 0, 0, 0.5);
+    --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.6);
   }
 
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; padding: 0; max-width: 100%; overflow-x: hidden; }
+  html, body { margin: 0; padding: 0; overflow-x: hidden; max-width: 100%; }
   body {
     min-height: 100dvh;
-    background: var(--bg);
-    color: var(--text);
+    background: var(--paper);
+    color: var(--ink);
     font-family: var(--sans);
     font-size: 14px;
-    line-height: 1.5;
+    line-height: 1.55;
     -webkit-font-smoothing: antialiased;
-    background-image:
-      radial-gradient(60% 42% at 8% -6%, rgba(234, 184, 108, 0.12), transparent 62%),
-      radial-gradient(52% 40% at 96% -2%, rgba(123, 107, 255, 0.14), transparent 62%),
-      radial-gradient(70% 50% at 50% 108%, rgba(123, 107, 255, 0.08), transparent 60%);
-    background-attachment: fixed;
+    transition: background .25s ease, color .25s ease;
   }
-  ::selection { background: rgba(234, 184, 108, 0.28); }
+  ::selection { background: var(--accent-2); color: #1c1917; }
   button, input, textarea, select { font: inherit; color: inherit; }
   a { color: inherit; text-decoration: none; }
 
-  /* ---------- App shell ---------- */
-  .app {
-    display: grid;
-    grid-template-columns: 76px minmax(0, 1fr);
-    min-height: 100dvh;
-  }
+  /* ---------- Shell ---------- */
+  .shell { min-height: 100dvh; display: flex; flex-direction: column; }
 
-  /* ---------- Rail nav ---------- */
-  .rail {
+  .bar {
     position: sticky;
     top: 0;
-    height: 100dvh;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    padding: 16px 10px;
-    background: linear-gradient(180deg, rgba(12, 14, 22, 0.9), rgba(7, 8, 13, 0.75));
-    border-right: 1px solid var(--stroke);
-    backdrop-filter: blur(18px);
-    z-index: 30;
+    z-index: 40;
+    background: color-mix(in srgb, var(--paper) 88%, transparent);
+    border-bottom: 1px solid var(--line);
+    backdrop-filter: saturate(180%) blur(14px);
   }
-  .rail-logo {
-    width: 44px; height: 44px;
-    border-radius: 14px;
-    display: grid; place-items: center;
-    margin-bottom: 14px;
-    background: linear-gradient(140deg, rgba(234,184,108,0.22), rgba(123,107,255,0.22));
-    border: 1px solid rgba(234, 184, 108, 0.35);
-    box-shadow: 0 10px 30px rgba(234, 184, 108, 0.16);
-    transition: transform .18s ease;
-  }
-  .rail-logo:hover { transform: translateY(-1px) scale(1.03); }
-  .rail-logo svg { width: 30px; height: 30px; display: block; }
-  .rail-btn {
-    position: relative;
-    width: 52px; height: 52px;
-    border: 1px solid transparent;
-    border-radius: 16px;
-    background: transparent;
-    color: var(--text-3);
-    display: grid; place-items: center;
-    cursor: pointer;
-    transition: background .18s ease, color .18s ease, border-color .18s ease;
-  }
-  .rail-btn svg { width: 22px; height: 22px; }
-  .rail-btn:hover { color: var(--text); background: rgba(255,255,255,0.05); }
-  .rail-btn.active {
-    color: var(--gold);
-    background: rgba(234, 184, 108, 0.12);
-    border-color: rgba(234, 184, 108, 0.32);
-  }
-  .rail-btn .badge {
-    position: absolute;
-    top: 4px; right: 4px;
-    min-width: 18px; height: 18px;
-    padding: 0 5px;
-    border-radius: 999px;
-    background: var(--gold);
-    color: #0a0a0f;
-    font: 600 10px/18px var(--mono);
-    text-align: center;
-  }
-  .rail-spacer { flex: 1; }
-  .rail-tip {
-    position: absolute;
-    left: 62px;
-    white-space: nowrap;
-    padding: 6px 10px;
-    border-radius: 9px;
-    background: rgba(12, 14, 20, 0.96);
-    border: 1px solid var(--stroke);
-    font-size: 11.5px;
-    font-family: var(--mono);
-    color: var(--text);
-    opacity: 0;
-    transform: translateX(-6px);
-    pointer-events: none;
-    transition: all .16s ease;
-    z-index: 60;
-  }
-  .rail-btn:hover .rail-tip { opacity: 1; transform: translateX(0); }
-
-  /* ---------- Main ---------- */
-  .main { display: flex; flex-direction: column; min-width: 0; }
-
-  .topbar {
-    position: sticky;
-    top: 0;
-    z-index: 25;
+  .bar-in {
+    max-width: 1320px;
+    margin: 0 auto;
     display: flex;
     align-items: center;
     gap: 14px;
-    padding: 12px 20px;
-    background: rgba(5, 6, 10, 0.72);
-    border-bottom: 1px solid var(--stroke);
-    backdrop-filter: blur(20px);
+    padding: 12px 22px;
   }
-  .tb-title { display: flex; flex-direction: column; min-width: 0; }
-  .tb-title h1 {
-    margin: 0;
-    font-size: 16px;
-    font-weight: 700;
-    letter-spacing: -0.01em;
-    line-height: 1.2;
-  }
-  .tb-title span {
-    font-family: var(--mono);
-    font-size: 10.5px;
-    color: var(--text-3);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
-  .tb-right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  .brand { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+  .brand svg { width: 34px; height: 34px; display: block; border-radius: 9px; }
+  .brand-t { display: flex; flex-direction: column; line-height: 1.1; }
+  .brand-t b { font-family: var(--serif); font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+  .brand-t small { font-family: var(--mono); font-size: 9.5px; color: var(--ink-3); letter-spacing: .08em; text-transform: uppercase; }
 
-  .chip {
+  .tabs {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px;
+    margin-left: 10px;
+    border-radius: 12px;
+    background: var(--paper-2);
+    border: 1px solid var(--line);
+  }
+  .tab {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    padding: 7px 12px;
-    border-radius: 999px;
-    background: var(--surface);
-    border: 1px solid var(--stroke);
-    font-family: var(--mono);
-    font-size: 11px;
-    color: var(--text-2);
-    max-width: 240px;
-  }
-  .chip span.t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chip strong { color: var(--gold); font-weight: 600; }
-  .dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
-  .dot.ok { background: var(--ok); box-shadow: 0 0 9px var(--ok); }
-  .dot.live { background: var(--gold); box-shadow: 0 0 9px var(--gold); animation: pulse 1.4s ease-in-out infinite; }
-  @keyframes pulse { 50% { opacity: .35; } }
-
-  .content { padding: 20px; padding-bottom: calc(28px + var(--safe-b)); }
-
-  .view { display: none; }
-  .view.active { display: block; animation: fade .22s ease; }
-  @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-
-  /* ---------- Generate layout ---------- */
-  .grid { display: grid; grid-template-columns: minmax(320px, 400px) minmax(0, 1fr); gap: 16px; align-items: start; }
-
-  .card {
-    background: var(--surface);
-    border: 1px solid var(--stroke);
-    border-radius: var(--r-xl);
-    box-shadow: var(--shadow);
-    backdrop-filter: blur(22px);
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    overflow: hidden;
-  }
-  .card-pad { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
-  .card-sticky { position: sticky; top: 74px; }
-
-  .label-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 8px;
-  }
-  .label {
-    font-size: 10.5px;
-    font-weight: 700;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--text-3);
-  }
-  .pill-badge {
-    font-family: var(--mono);
-    font-size: 10.5px;
-    padding: 3px 9px;
-    border-radius: 999px;
-    color: var(--gold);
-    background: rgba(234, 184, 108, 0.13);
-    border: 1px solid rgba(234, 184, 108, 0.3);
-  }
-
-  /* dropzones */
-  .drop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .drop {
-    position: relative;
-    min-height: 104px;
-    border-radius: var(--r-md);
-    border: 1.5px dashed var(--stroke-2);
-    background: rgba(6, 8, 13, 0.62);
-    display: grid;
-    place-items: center;
-    text-align: center;
-    padding: 10px;
-    cursor: pointer;
-    overflow: hidden;
-    transition: border-color .2s, background .2s, transform .2s;
-  }
-  .drop:hover, .drop.dragover { border-color: var(--gold); background: rgba(234, 184, 108, 0.07); transform: translateY(-1px); }
-  .drop input { display: none; }
-  .drop-ic {
-    width: 30px; height: 30px;
-    border-radius: 10px;
-    display: grid; place-items: center;
-    margin: 0 auto 6px;
-    color: var(--gold);
-    background: rgba(234, 184, 108, 0.12);
-  }
-  .drop-ic svg { width: 16px; height: 16px; }
-  .drop-t { font-size: 12px; font-weight: 600; }
-  .drop-s { font-size: 10.5px; color: var(--text-3); }
-  .drop img.prev { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .prev-bar {
-    position: absolute;
-    left: 6px; right: 6px; bottom: 6px;
-    display: flex; align-items: center; justify-content: space-between; gap: 6px;
-    padding: 4px 8px;
-    border-radius: 8px;
-    background: rgba(4, 6, 10, 0.82);
-    backdrop-filter: blur(8px);
-    font-family: var(--mono);
-    font-size: 10px;
-    z-index: 2;
-  }
-  .prev-bar button { background: none; border: 0; color: var(--err); cursor: pointer; font-size: 13px; line-height: 1; }
-
-  /* prompt */
-  .prompt-wrap { position: relative; }
-  textarea {
-    width: 100%;
-    min-height: 108px;
-    resize: vertical;
-    padding: 12px 13px 12px;
-    border-radius: var(--r-md);
-    border: 1px solid var(--stroke);
-    background: rgba(5, 7, 12, 0.9);
-    color: var(--text);
-    font-size: 13.5px;
-    line-height: 1.55;
-    outline: none;
-    transition: border-color .2s, box-shadow .2s;
-  }
-  textarea::placeholder { color: var(--text-3); }
-  textarea:focus { border-color: rgba(234, 184, 108, 0.55); box-shadow: 0 0 0 3px rgba(234, 184, 108, 0.12); }
-
-  .seg {
-    display: flex;
-    gap: 6px;
-    padding: 5px;
-    border-radius: 14px;
-    background: rgba(5, 7, 12, 0.85);
-    border: 1px solid var(--stroke);
-    flex-wrap: wrap;
-  }
-  .seg button {
-    flex: 1 1 auto;
-    min-width: 68px;
-    border: 1px solid transparent;
+    padding: 8px 15px;
+    border: 0;
+    border-radius: 9px;
     background: transparent;
-    border-radius: 10px;
-    padding: 9px 10px;
-    font-family: var(--mono);
-    font-size: 11.5px;
+    color: var(--ink-2);
+    font-size: 13px;
     font-weight: 500;
-    color: var(--text-2);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background .18s ease, color .18s ease;
+  }
+  .tab svg { width: 16px; height: 16px; }
+  .tab:hover { color: var(--ink); }
+  .tab.on { background: var(--ink); color: var(--paper); }
+  .tab .n {
+    min-width: 17px; height: 17px; padding: 0 5px;
+    border-radius: 99px;
+    background: var(--accent);
+    color: #fff;
+    font: 600 10px/17px var(--mono);
+    text-align: center;
+  }
+  .tab.on .n { background: var(--accent); color: #fff; }
+
+  .bar-tools { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .stat {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 7px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--paper-2);
+    font-size: 12px;
+    color: var(--ink-2);
+    max-width: 230px;
+  }
+  .stat b { color: var(--ink); font-weight: 600; font-family: var(--mono); font-size: 12px; }
+  .stat .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lamp { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; background: var(--ink-3); }
+  .lamp.ok { background: var(--ok); }
+  .lamp.live { background: var(--accent); animation: blink 1.3s ease-in-out infinite; }
+  @keyframes blink { 50% { opacity: .3; } }
+
+  .icon-btn {
+    width: 38px; height: 38px;
+    display: grid; place-items: center;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--paper-2);
+    color: var(--ink-2);
     cursor: pointer;
     transition: all .16s ease;
   }
-  .seg button:hover { color: var(--text); background: rgba(255,255,255,0.05); }
-  .seg button.on {
-    color: var(--gold);
-    background: rgba(234, 184, 108, 0.14);
-    border-color: rgba(234, 184, 108, 0.38);
-  }
+  .icon-btn svg { width: 17px; height: 17px; }
+  .icon-btn:hover { color: var(--ink); border-color: var(--line-2); transform: translateY(-1px); }
+  .icon-btn.danger:hover { color: var(--err); border-color: var(--err); }
+  .icon-btn.ghost { background: transparent; }
 
-  .range {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 11px 13px;
-    border-radius: var(--r-md);
-    border: 1px solid var(--stroke);
-    background: rgba(5, 7, 12, 0.85);
+  .page { flex: 1; width: 100%; max-width: 1320px; margin: 0 auto; padding: 22px; padding-bottom: calc(34px + var(--safe-b)); }
+  .view { display: none; }
+  .view.on { display: block; animation: rise .26s cubic-bezier(.2,.7,.3,1); }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+  /* ---------- Typography blocks ---------- */
+  .kick { font-family: var(--mono); font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); font-weight: 500; }
+  .h-lead { font-family: var(--serif); font-size: clamp(22px, 3.4vw, 32px); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; margin: 6px 0 4px; }
+  .sub { color: var(--ink-2); font-size: 13.5px; margin: 0; max-width: 62ch; }
+
+  .head-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
+
+  /* ---------- Composer layout ---------- */
+  .composer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 380px); gap: 20px; align-items: start; }
+
+  .panel {
+    background: var(--paper-2);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    box-shadow: var(--shadow-sm);
   }
+  .panel-pad { padding: 18px; }
+
+  .field { padding: 16px 18px; border-bottom: 1px solid var(--line); }
+  .field:last-child { border-bottom: 0; }
+  .field-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 11px; }
+  .field-label { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); }
+  .field-note { font-family: var(--mono); font-size: 11px; color: var(--accent); }
+
+  /* prompt */
+  .prompt-box { position: relative; }
+  textarea {
+    width: 100%;
+    min-height: 118px;
+    resize: vertical;
+    padding: 14px 15px;
+    border-radius: var(--r);
+    border: 1px solid var(--line);
+    background: var(--paper);
+    color: var(--ink);
+    font-size: 14px;
+    line-height: 1.6;
+    outline: none;
+    transition: border-color .18s, box-shadow .18s;
+  }
+  textarea::placeholder { color: var(--ink-3); }
+  textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+  .counter { position: absolute; right: 12px; bottom: 10px; font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); }
+
+  /* grids of options */
+  .opt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: 8px; }
+  .opt {
+    padding: 11px 6px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--line);
+    background: var(--paper);
+    color: var(--ink-2);
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    text-align: center;
+    transition: all .16s ease;
+  }
+  .opt:hover { border-color: var(--line-2); color: var(--ink); }
+  .opt.on {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--paper);
+  }
+  html[data-theme="dark"] .opt.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  /* duration */
+  .dur-row { display: flex; align-items: center; gap: 14px; }
+  .dur-num {
+    font-family: var(--serif);
+    font-size: 30px;
+    font-weight: 700;
+    color: var(--ink);
+    min-width: 74px;
+    line-height: 1;
+  }
+  .dur-num small { font-family: var(--mono); font-size: 11px; color: var(--ink-3); font-weight: 400; margin-left: 3px; }
   input[type=range] {
-    -webkit-appearance: none;
-    appearance: none;
-    flex: 1;
-    height: 4px;
-    border-radius: 999px;
-    background: linear-gradient(90deg, var(--gold), var(--violet));
+    -webkit-appearance: none; appearance: none;
+    flex: 1; height: 3px; border-radius: 99px;
+    background: var(--line-2);
     outline: none;
   }
   input[type=range]::-webkit-slider-thumb {
     -webkit-appearance: none;
-    width: 20px; height: 20px;
-    border-radius: 50%;
-    background: #fff;
-    border: 3px solid var(--gold);
-    box-shadow: 0 4px 14px rgba(234, 184, 108, 0.4);
+    width: 20px; height: 20px; border-radius: 50%;
+    background: var(--accent);
+    border: 3px solid var(--paper-2);
+    box-shadow: 0 2px 8px rgba(226, 112, 58, .45);
     cursor: pointer;
   }
   input[type=range]::-moz-range-thumb {
-    width: 16px; height: 16px;
-    border-radius: 50%;
-    background: #fff;
-    border: 3px solid var(--gold);
-    cursor: pointer;
+    width: 20px; height: 20px; border-radius: 50%;
+    background: var(--accent); border: 3px solid var(--paper-2); cursor: pointer;
   }
-  .range-val { font-family: var(--mono); font-size: 12.5px; font-weight: 600; color: var(--gold); min-width: 46px; text-align: right; }
 
-  .switch-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    padding: 11px 13px;
-    border-radius: var(--r-md);
-    border: 1px solid var(--stroke);
-    background: rgba(5, 7, 12, 0.72);
+  /* frames */
+  .frames { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .drop {
+    position: relative;
+    min-height: 108px;
+    border-radius: var(--r);
+    border: 1px dashed var(--line-2);
+    background: var(--paper);
+    display: grid; place-items: center;
+    text-align: center;
+    padding: 12px;
+    cursor: pointer;
+    overflow: hidden;
+    transition: border-color .18s, background .18s;
   }
-  .switch-row b { display: block; font-size: 12.5px; font-weight: 600; }
-  .switch-row small { font-family: var(--mono); font-size: 10px; color: var(--text-3); }
+  .drop:hover, .drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--paper)); }
+  .drop input { display: none; }
+  .drop .pl { width: 26px; height: 26px; margin: 0 auto 6px; color: var(--accent); display: grid; place-items: center; }
+  .drop .pl svg { width: 20px; height: 20px; }
+  .drop .t { font-size: 12.5px; font-weight: 600; }
+  .drop .s { font-size: 10.5px; color: var(--ink-3); font-family: var(--mono); }
+  .drop img.pv { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .pv-bar {
+    position: absolute; left: 6px; right: 6px; bottom: 6px;
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 4px 8px; border-radius: 8px;
+    background: rgba(12, 10, 9, .8); color: #f5f5f4;
+    font-family: var(--mono); font-size: 10px;
+    z-index: 2;
+  }
+  .pv-bar button { border: 0; background: none; color: #fb7185; cursor: pointer; font-size: 13px; line-height: 1; }
+
+  /* switch */
+  .switch { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+  .switch .txt b { display: block; font-size: 13px; font-weight: 600; }
+  .switch .txt small { font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); }
   .sw { position: relative; width: 46px; height: 26px; flex: 0 0 auto; }
   .sw input { opacity: 0; width: 0; height: 0; }
-  .sw i {
-    position: absolute; inset: 0;
-    border-radius: 999px;
-    background: rgba(255,255,255,0.14);
-    cursor: pointer;
-    transition: background .2s;
-  }
+  .sw i { position: absolute; inset: 0; border-radius: 99px; background: var(--line-2); cursor: pointer; transition: background .2s; }
   .sw i::after {
-    content: "";
-    position: absolute;
-    top: 3px; left: 3px;
-    width: 20px; height: 20px;
-    border-radius: 50%;
-    background: #fff;
-    transition: transform .2s, background .2s;
+    content: ""; position: absolute; top: 3px; left: 3px;
+    width: 20px; height: 20px; border-radius: 50%;
+    background: var(--paper-2);
+    box-shadow: var(--shadow-sm);
+    transition: transform .2s;
   }
-  .sw input:checked + i { background: linear-gradient(120deg, var(--gold), #d4943a); }
-  .sw input:checked + i::after { transform: translateX(20px); background: #090a0f; }
+  .sw input:checked + i { background: var(--accent); }
+  .sw input:checked + i::after { transform: translateX(20px); }
 
-  .cta {
+  /* CTA */
+  .send {
     width: 100%;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 16px 18px;
     border: 0;
-    border-radius: 14px;
-    padding: 15px 18px;
+    border-radius: 16px;
+    background: var(--ink);
+    color: var(--paper);
     font-size: 14.5px;
     font-weight: 700;
-    color: #0a0a0f;
-    background: linear-gradient(120deg, #f7d79a, #eab86c 45%, #b98ef0 100%);
-    box-shadow: 0 14px 34px rgba(234, 184, 108, 0.26);
     cursor: pointer;
-    display: flex; align-items: center; justify-content: center; gap: 10px;
+    box-shadow: var(--shadow-md);
     transition: transform .16s ease, box-shadow .2s ease, opacity .2s ease;
   }
-  .cta:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 18px 40px rgba(234, 184, 108, 0.34); }
-  .cta:disabled { opacity: .55; cursor: not-allowed; }
-  .cta svg { width: 18px; height: 18px; }
-  .cost { font-family: var(--mono); font-size: 11px; color: var(--gold); }
+  .send:hover:not(:disabled) { transform: translateY(-2px); box-shadow: var(--shadow-lg); }
+  .send:disabled { opacity: .55; cursor: not-allowed; }
+  .send .r { display: inline-flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11px; font-weight: 500; color: var(--accent-2); }
+  .send svg { width: 17px; height: 17px; }
+  html[data-theme="dark"] .send { background: var(--accent); color: #1c1917; }
+  html[data-theme="dark"] .send .r { color: #1c1917; }
 
   /* ---------- Stage ---------- */
-  .stage-head {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 12px 14px;
-    border-bottom: 1px solid var(--stroke);
-    flex-wrap: wrap;
-  }
-  .stage-head .label { margin: 0; }
+  .stage { position: sticky; top: 78px; display: flex; flex-direction: column; gap: 14px; }
   .screen {
     position: relative;
-    width: 100%;
-    aspect-ratio: 16 / 9;
-    max-height: 62vh;
-    background:
-      radial-gradient(circle at 50% 45%, rgba(234,184,108,0.09), transparent 62%),
-      #030407;
-    display: grid;
-    place-items: center;
+    border-radius: 18px;
     overflow: hidden;
+    background: #0b0a09;
+    aspect-ratio: 16 / 10;
+    display: grid; place-items: center;
+    border: 1px solid var(--line);
   }
   .screen video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
-  .empty { text-align: center; padding: 22px; max-width: 460px; }
-  .empty .tagline {
-    display: inline-block;
-    padding: 5px 12px; border-radius: 999px;
-    font-family: var(--mono); font-size: 10.5px; letter-spacing: .06em;
-    color: var(--gold);
-    background: rgba(234,184,108,0.1);
-    border: 1px solid rgba(234,184,108,0.3);
-    margin-bottom: 12px;
+  .blank { text-align: center; padding: 26px; max-width: 380px; }
+  .blank .pill {
+    display: inline-block; padding: 5px 11px; margin-bottom: 12px;
+    border-radius: 99px; border: 1px solid rgba(255,255,255,.18);
+    font-family: var(--mono); font-size: 10px; letter-spacing: .08em; color: var(--accent-2);
   }
-  .empty h2 { margin: 0 0 8px; font-size: 21px; font-weight: 700; letter-spacing: -0.02em; }
-  .empty p { margin: 0; font-size: 13px; color: var(--text-2); }
-  .ring {
-    width: 46px; height: 46px; margin: 0 auto 14px;
-    border-radius: 50%;
-    border: 3px solid rgba(255,255,255,0.1);
-    border-top-color: var(--gold);
-    animation: spin .9s linear infinite;
-  }
+  .blank h3 { margin: 0 0 6px; font-family: var(--serif); font-size: 21px; font-weight: 700; color: #f5f5f4; letter-spacing: -0.01em; }
+  .blank p { margin: 0; font-size: 12.5px; color: rgba(245,245,244,.6); }
+  .spinner { width: 40px; height: 40px; margin: 0 auto 16px; border-radius: 50%; border: 3px solid rgba(255,255,255,.12); border-top-color: var(--accent-2); animation: spin .85s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
 
-  .stepper { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 14px; }
-  .step {
-    padding: 9px 10px;
-    border-radius: var(--r-sm);
-    border: 1px solid var(--stroke);
-    background: rgba(6, 8, 13, 0.6);
-    font-size: 11px;
-    color: var(--text-3);
-    transition: all .2s ease;
-  }
-  .step b { display: block; font-family: var(--mono); font-size: 9.5px; font-weight: 600; opacity: .8; margin-bottom: 2px; }
-  .step.active { border-color: rgba(234,184,108,0.55); background: rgba(234,184,108,0.1); color: var(--gold); }
-  .step.done { border-color: rgba(52,211,153,0.36); color: var(--ok); }
-  .step.error { border-color: rgba(248,113,113,0.5); color: var(--err); }
+  .steps { display: flex; gap: 6px; padding: 4px; border-radius: 14px; background: var(--paper-2); border: 1px solid var(--line); }
+  .step { flex: 1; min-width: 0; padding: 9px 6px; border-radius: 10px; text-align: center; font-size: 10.5px; color: var(--ink-3); transition: all .2s ease; }
+  .step b { display: block; font-family: var(--mono); font-size: 9px; opacity: .7; margin-bottom: 2px; }
+  .step.on { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-weight: 600; }
+  .step.ok { color: var(--ok); }
 
-  .dock { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 14px 14px; }
-  .box {
-    border: 1px solid var(--stroke);
-    border-radius: var(--r-md);
-    background: rgba(5, 7, 12, 0.82);
-    display: flex; flex-direction: column;
-    min-width: 0;
-    overflow: hidden;
-  }
-  .box-head {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    padding: 9px 11px;
-    border-bottom: 1px solid var(--stroke);
-  }
-  .box-scroll { max-height: 168px; overflow-y: auto; padding: 9px 11px; display: flex; flex-direction: column; gap: 7px; }
-  .console { font-family: var(--mono); font-size: 10.5px; line-height: 1.55; color: #a8b1c5; overflow-wrap: anywhere; }
-  .console .err { color: var(--err); }
+  .duo { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .mini { background: var(--paper-2); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; }
+  .mini-head { display: flex; align-items: center; justify-content: space-between; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+  .mini-body { max-height: 170px; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .log { font-family: var(--mono); font-size: 10.5px; line-height: 1.6; color: var(--ink-2); overflow-wrap: anywhere; }
+  .log .e { color: var(--err); }
 
   .task {
-    padding: 10px;
-    border-radius: var(--r-sm);
-    border: 1px solid var(--stroke);
-    background: rgba(24, 28, 40, 0.6);
+    padding: 10px 11px;
+    border-radius: 11px;
+    border: 1px solid var(--line);
+    background: var(--paper);
     display: flex; flex-direction: column; gap: 7px;
     cursor: pointer;
     transition: border-color .16s, background .16s;
   }
-  .task:hover { border-color: var(--stroke-2); }
-  .task.sel { border-color: rgba(234,184,108,0.5); background: rgba(234,184,108,0.07); }
+  .task:hover { border-color: var(--line-2); }
+  .task.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--paper)); }
   .task-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-  .tags { display: flex; gap: 5px; flex-wrap: wrap; }
-  .tag {
-    font-family: var(--mono); font-size: 10px;
-    padding: 2px 7px; border-radius: 6px;
-    background: rgba(255,255,255,0.06); color: var(--text-2);
-  }
-  .tag.running { color: var(--gold); background: rgba(234,184,108,0.14); }
-  .tag.queued { color: var(--violet); background: rgba(123,107,255,0.16); }
-  .tag.completed { color: var(--ok); background: rgba(52,211,153,0.14); }
-  .tag.failed { color: var(--err); background: rgba(248,113,113,0.14); }
-  .task-prompt { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ic-btn {
-    border: 1px solid var(--stroke);
-    background: rgba(255,255,255,0.04);
+  .chips { display: flex; gap: 5px; flex-wrap: wrap; }
+  .c { font-family: var(--mono); font-size: 10px; padding: 2px 7px; border-radius: 6px; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink-2); }
+  .c.running { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .c.queued { color: var(--ink-2); }
+  .c.completed { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+  .c.failed { color: var(--err); background: color-mix(in srgb, var(--err) 14%, transparent); }
+  .task-p { font-size: 12px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .x {
+    border: 1px solid var(--line);
+    background: var(--paper-2);
     border-radius: 8px;
-    padding: 5px 8px;
-    color: var(--text-3);
+    padding: 5px 7px;
+    color: var(--ink-3);
     cursor: pointer;
     display: inline-grid; place-items: center;
     transition: all .16s ease;
   }
-  .ic-btn svg { width: 14px; height: 14px; }
-  .ic-btn:hover { color: var(--text); border-color: var(--stroke-2); }
-  .ic-btn.danger:hover { color: var(--err); border-color: rgba(248,113,113,0.45); background: rgba(248,113,113,0.1); }
-  .ic-btn.ghost-gold { color: var(--gold); border-color: rgba(234,184,108,0.35); background: rgba(234,184,108,0.1); }
+  .x svg { width: 14px; height: 14px; }
+  .x:hover { color: var(--err); border-color: var(--err); }
 
-  .dl {
+  /* ---------- Lists ---------- */
+  .grid-g { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+  .gcard { background: var(--paper-2); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; display: flex; flex-direction: column; transition: transform .18s ease, box-shadow .18s ease; }
+  .gcard:hover { transform: translateY(-3px); box-shadow: var(--shadow-md); }
+  .gmedia { aspect-ratio: 16 / 9; background: #000; }
+  .gmedia video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .gbody { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .gp { font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .gactions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+
+  .dl-btn {
     display: inline-flex; align-items: center; gap: 7px;
-    padding: 9px 13px;
-    border-radius: 10px;
+    padding: 8px 13px; border-radius: 10px;
+    border: 0; cursor: pointer;
+    background: var(--accent); color: #fff;
     font-size: 12px; font-weight: 600;
-    color: #0a0a0f;
-    background: linear-gradient(120deg, #f7d79a, #eab86c);
-    border: 0;
-    cursor: pointer;
   }
-  .dl svg { width: 14px; height: 14px; }
-
-  /* ---------- Gallery / Tasks views ---------- */
-  .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
-  .page-head h2 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
-  .page-head p { margin: 4px 0 0; font-size: 12.5px; color: var(--text-3); }
-
-  .gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
-  .gal-card {
-    border: 1px solid var(--stroke);
-    border-radius: var(--r-lg);
-    background: var(--surface);
-    overflow: hidden;
-    display: flex; flex-direction: column;
-    transition: transform .18s ease, border-color .18s ease;
-  }
-  .gal-card:hover { transform: translateY(-2px); border-color: var(--stroke-2); }
-  .gal-media { position: relative; aspect-ratio: 16 / 9; background: #000; }
-  .gal-media video { width: 100%; height: 100%; object-fit: contain; display: block; }
-  .gal-body { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
-  .gal-prompt {
-    font-size: 12.5px;
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-    overflow: hidden; overflow-wrap: anywhere;
-  }
-  .gal-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .dl-btn svg { width: 14px; height: 14px; }
 
   .rows { display: flex; flex-direction: column; gap: 10px; }
   .row {
-    display: flex; align-items: center; gap: 12px;
-    padding: 13px 14px;
-    border: 1px solid var(--stroke);
-    border-radius: var(--r-md);
-    background: var(--surface);
+    display: flex; align-items: center; gap: 14px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--paper-2);
     flex-wrap: wrap;
+    transition: border-color .16s ease;
   }
-  .row-main { flex: 1; min-width: 200px; }
-  .row-main .p { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .row-main .m { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); margin-top: 4px; }
-  .row-actions { display: flex; gap: 6px; align-items: center; }
+  .row:hover { border-color: var(--line-2); }
+  .row-main { flex: 1; min-width: 220px; }
+  .row-main .p { font-size: 13.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row-main .m { font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); margin-top: 4px; }
+  .row-acts { display: flex; gap: 6px; align-items: center; }
 
-  .hint { font-size: 12.5px; color: var(--text-3); padding: 18px; text-align: center; }
+  .empty-note { text-align: center; padding: 40px 20px; color: var(--ink-3); font-size: 13px; }
 
-  /* ---------- Toast ---------- */
-  .toasts {
-    position: fixed;
-    left: 50%;
-    bottom: calc(20px + var(--safe-b));
-    transform: translateX(-50%);
-    display: flex; flex-direction: column; gap: 8px;
-    z-index: 90;
-    width: min(420px, calc(100vw - 32px));
-    pointer-events: none;
+  .btn-ghost {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 9px 14px;
+    border-radius: 11px;
+    border: 1px solid var(--line);
+    background: var(--paper-2);
+    color: var(--ink-2);
+    font-size: 12.5px; font-weight: 500;
+    cursor: pointer;
+    transition: all .16s ease;
   }
-  .toast {
-    padding: 11px 14px;
-    border-radius: 12px;
-    background: rgba(12, 15, 22, 0.96);
-    border: 1px solid var(--stroke-2);
-    font-size: 12.5px;
-    box-shadow: 0 18px 44px rgba(0,0,0,.5);
-    animation: toastIn .22s ease;
-  }
-  .toast.err { border-color: rgba(248,113,113,0.5); color: #fecaca; }
+  .btn-ghost svg { width: 15px; height: 15px; }
+  .btn-ghost:hover { color: var(--ink); border-color: var(--line-2); }
+  .btn-ghost.danger:hover { color: var(--err); border-color: var(--err); }
+
+  /* ---------- Toasts ---------- */
+  .toasts { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(24px + var(--safe-b)); display: flex; flex-direction: column; gap: 8px; z-index: 90; width: min(400px, calc(100vw - 32px)); pointer-events: none; }
+  .toast { padding: 12px 15px; border-radius: 12px; background: var(--ink); color: var(--paper); font-size: 12.5px; box-shadow: var(--shadow-lg); animation: toastIn .22s ease; }
+  .toast.err { background: var(--err); color: #fff; }
   @keyframes toastIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 
-  /* ---------- Mobile ---------- */
+  /* ---------- Responsive ---------- */
   @media (max-width: 1080px) {
-    .grid { grid-template-columns: minmax(0, 1fr); }
-    .card-sticky { position: static; }
-    .screen { max-height: none; }
+    .composer { grid-template-columns: minmax(0, 1fr); }
+    .stage { position: static; }
   }
   @media (max-width: 860px) {
-    .app { grid-template-columns: minmax(0, 1fr); }
-    .rail {
+    .bar-in { padding: 10px 14px; gap: 10px; }
+    .brand-t small { display: none; }
+    .tabs { display: none; }
+    .stat.opt { display: none; }
+    .page { padding: 14px; padding-bottom: calc(104px + var(--safe-b)); }
+
+    .dock {
       position: fixed;
-      inset: auto 0 0 0;
-      height: auto;
-      flex-direction: row;
+      left: 10px; right: 10px;
+      bottom: calc(10px + var(--safe-b));
+      z-index: 50;
+      display: flex;
       justify-content: space-around;
-      align-items: center;
-      gap: 0;
-      padding: 8px 10px calc(8px + var(--safe-b));
-      border-right: 0;
-      border-top: 1px solid var(--stroke);
-      background: rgba(6, 8, 13, 0.92);
+      gap: 4px;
+      padding: 6px;
+      border-radius: 18px;
+      background: color-mix(in srgb, var(--paper-2) 94%, transparent);
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow-lg);
+      backdrop-filter: blur(16px);
     }
-    .rail-logo { display: none; }
-    .rail-spacer { display: none; }
-    .rail-btn { width: 100%; height: 52px; border-radius: 14px; }
-    .rail-btn .badge { top: 6px; right: calc(50% - 24px); }
-    .rail-tip { display: none; }
-    .topbar { padding: 10px 14px; gap: 10px; }
-    .tb-title span { display: none; }
-    .content { padding: 14px; padding-bottom: calc(96px + var(--safe-b)); }
-    .chip { max-width: none; padding: 6px 10px; }
-    .dock { grid-template-columns: minmax(0, 1fr); }
-    .stepper { grid-template-columns: repeat(2, 1fr); }
-    .gal { grid-template-columns: minmax(0, 1fr); }
-    .cta { position: sticky; bottom: calc(76px + var(--safe-b)); z-index: 5; }
+    .dock-btn {
+      position: relative;
+      flex: 1;
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+      padding: 8px 4px;
+      border: 0; border-radius: 13px;
+      background: transparent;
+      color: var(--ink-3);
+      font-size: 10px; font-weight: 500;
+      cursor: pointer;
+      transition: all .18s ease;
+    }
+    .dock-btn svg { width: 20px; height: 20px; }
+    .dock-btn.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+    .dock-btn .n { position: absolute; top: 4px; right: calc(50% - 20px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: var(--accent); color: #fff; font: 600 9px/16px var(--mono); text-align: center; }
+
+    .duo { grid-template-columns: minmax(0, 1fr); }
+    .steps { overflow-x: auto; }
+    .step { min-width: 74px; }
+    .send { position: sticky; bottom: calc(84px + var(--safe-b)); z-index: 5; }
+    .gcard:hover { transform: none; }
   }
-  @media (max-width: 420px) {
-    .topbar .chip.opt { display: none; }
-    .drop { min-height: 92px; }
-    .empty h2 { font-size: 18px; }
+  @media (min-width: 861px) { .dock { display: none; } }
+  @media (max-width: 560px) {
+    .h-lead { font-size: 24px; }
+    .frames { grid-template-columns: 1fr 1fr; }
+    .drop { min-height: 100px; }
+    .row-acts { width: 100%; justify-content: flex-end; }
+    .stat { max-width: 150px; }
   }
   @media (prefers-reduced-motion: reduce) {
     * { animation-duration: .001ms !important; transition-duration: .001ms !important; }
@@ -1128,286 +999,318 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <svg style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
   <symbol id="logo" viewBox="0 0 256 256">
     <defs>
-      <linearGradient id="lgA" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stop-color="#f7d79a"/><stop offset="0.5" stop-color="#eab86c"/><stop offset="1" stop-color="#7b6bff"/>
+      <linearGradient id="lgb" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#1c1917"/><stop offset="1" stop-color="#0c0a09"/>
+      </linearGradient>
+      <linearGradient id="lga" x1="0" y1="1" x2="1" y2="0">
+        <stop offset="0" stop-color="#f0a35e"/><stop offset="1" stop-color="#e2703a"/>
       </linearGradient>
     </defs>
-    <path d="M92 74h22v50l52-50h30l-56 52 58 56h-31l-53-52v52H92z" fill="url(#lgA)"/>
-    <circle cx="72" cy="74" r="7" fill="#eab86c"/>
-    <circle cx="184" cy="182" r="7" fill="#7b6bff"/>
+    <rect width="256" height="256" rx="58" fill="url(#lgb)"/>
+    <rect x="92" y="86" width="16" height="84" rx="8" fill="url(#lga)"/>
+    <path d="M116 128 L164 86 M116 128 L166 170" stroke="url(#lga)" stroke-width="16" stroke-linecap="round" fill="none"/>
+    <circle cx="182" cy="84" r="9" fill="#f5f5f4"/>
   </symbol>
 </svg>
 
-<div class="app">
-  <!-- ---------- Rail ---------- -->
-  <aside class="rail">
-    <div class="rail-logo" title="K3 Render Studio">
-      <svg><use href="#logo"/></svg>
+<div class="shell">
+  <header class="bar">
+    <div class="bar-in">
+      <div class="brand">
+        <svg><use href="#logo"/></svg>
+        <div class="brand-t">
+          <b>Kling 3 Stüdyo</b>
+          <small>Wan 3.0 · Render</small>
+        </div>
+      </div>
+
+      <nav class="tabs" id="tabs">
+        <button class="tab on" data-view="gen">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M4 12h16"/></svg>
+          Oluştur
+        </button>
+        <button class="tab" data-view="stage">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="12.5" rx="2.5"/><path d="M8 20.5h8"/></svg>
+          Sahne <span class="n" id="nActive" hidden>0</span>
+        </button>
+        <button class="tab" data-view="gallery">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M8 21h8"/><path d="M10 9.5l4 2.5-4 2.5z"/></svg>
+          Galeri <span class="n" id="nGallery" hidden>0</span>
+        </button>
+        <button class="tab" data-view="tasks">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+          Görevler
+        </button>
+      </nav>
+
+      <div class="bar-tools">
+        <div class="stat opt"><span class="lamp" id="lamp"></span><span class="txt" id="emailTxt">Oturum bekleniyor</span></div>
+        <div class="stat">Kredi <b id="creditTxt">—</b></div>
+        <div class="stat">Süre <b id="timerTxt">0s</b></div>
+        <button class="icon-btn" id="themeBtn" title="Temayı değiştir" aria-label="Temayı değiştir">
+          <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        </button>
+      </div>
     </div>
+  </header>
 
-    <button class="rail-btn active" data-view="gen">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M12 3v4m0 10v4M3 12h4m10 0h4"/><circle cx="12" cy="12" r="3.4"/>
-      </svg>
-      <span class="rail-tip">Oluştur</span>
-    </button>
-
-    <button class="rail-btn" data-view="stage">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="2.5" y="4.5" width="19" height="13" rx="2.5"/><path d="M8 20.5h8"/>
-      </svg>
-      <span class="badge" id="navActive" hidden>0</span>
-      <span class="rail-tip">Sahne</span>
-    </button>
-
-    <button class="rail-btn" data-view="gallery">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/>
-        <rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/>
-      </svg>
-      <span class="badge" id="navGallery" hidden>0</span>
-      <span class="rail-tip">Galeri</span>
-    </button>
-
-    <button class="rail-btn" data-view="tasks">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M4 7h16M4 12h16M4 17h10"/>
-      </svg>
-      <span class="rail-tip">Görevler</span>
-    </button>
-  </aside>
-
-  <!-- ---------- Main ---------- -->
-  <div class="main">
-    <header class="topbar">
-      <div class="tb-title">
-        <h1>K3 Render Studio</h1>
-        <span>Wan 3.0 · Kling 3.0</span>
+  <main class="page">
+    <!-- ============ OLUŞTUR ============ -->
+    <section class="view on" id="view-gen">
+      <div class="head-row">
+        <div>
+          <span class="kick">Yeni Render</span>
+          <h2 class="h-lead">Bir sahne kur, kareyi doğuştan yakala.</h2>
+          <p class="sub">Prompt yaz, referans kareleri yükle, çözünürlük ve süreyi seç. Render kuyruğu arka planda çalışır, sen sadece sonucu izle.</p>
+        </div>
       </div>
-      <div class="tb-right">
-        <div class="chip opt"><span class="dot ok" id="statusDot"></span><span class="t" id="emailBadge">Oturum bekleniyor</span></div>
-        <div class="chip">Kredi <strong id="creditBadge">—</strong></div>
-        <div class="chip">Süre <strong id="timerBadge">0s</strong></div>
-      </div>
-    </header>
 
-    <div class="content">
-      <!-- ================= GENERATE ================= -->
-      <section class="view active" id="view-gen">
-        <div class="grid">
-          <!-- Controls -->
-          <div class="card card-sticky">
-            <form class="card-pad" id="genForm" autocomplete="off">
-              <div>
-                <div class="label-row">
-                  <span class="label">Referans Kareler</span>
-                  <span class="pill-badge" id="modeBadge">Text to Video</span>
-                </div>
-                <div class="drop-grid">
-                  <label class="drop" id="startDrop">
-                    <input type="file" id="startInput" accept="image/*" />
-                    <div>
-                      <div class="drop-ic">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-                      </div>
-                      <div class="drop-t">Start Frame</div>
-                      <div class="drop-s">Opsiyonel</div>
+      <div class="composer">
+        <!-- Sol: form -->
+        <div class="panel" style="overflow:hidden">
+          <form id="genForm" autocomplete="off">
+            <div class="field">
+              <div class="field-head">
+                <span class="field-label">Sahne Promptu</span>
+                <span class="field-note" id="charCount">5 karakter</span>
+              </div>
+              <div class="prompt-box">
+                <textarea id="promptInput" maxlength="2000" placeholder="Kamerayı, ışığı ve hareketi tarif et: sisli bir ormanda yavaşça ilerleyen sinematik bir drone çekimi...">hello</textarea>
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="field-head">
+                <span class="field-label">Referans Kareler</span>
+                <span class="field-note" id="modeTag">Text to Video</span>
+              </div>
+              <div class="frames">
+                <label class="drop" id="dropStart">
+                  <input type="file" id="inStart" accept="image/*" />
+                  <div>
+                    <div class="pl">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
                     </div>
-                  </label>
-                  <label class="drop" id="endDrop">
-                    <input type="file" id="endInput" accept="image/*" />
-                    <div>
-                      <div class="drop-ic">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-                      </div>
-                      <div class="drop-t">End Frame</div>
-                      <div class="drop-s">Opsiyonel</div>
+                    <div class="t">Start Frame</div>
+                    <div class="s">opsiyonel</div>
+                  </div>
+                </label>
+                <label class="drop" id="dropEnd">
+                  <input type="file" id="inEnd" accept="image/*" />
+                  <div>
+                    <div class="pl">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
                     </div>
-                  </label>
-                </div>
+                    <div class="t">End Frame</div>
+                    <div class="s">opsiyonel</div>
+                  </div>
+                </label>
               </div>
+            </div>
 
-              <div>
-                <div class="label-row">
-                  <span class="label">Sahne Promptu</span>
-                  <button type="button" class="ic-btn" id="copyPrompt" title="Promptu kopyala">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                      <rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 5.5A2.5 2.5 0 0 0 12.5 3h-6A3.5 3.5 0 0 0 3 6.5v6A2.5 2.5 0 0 0 5.5 15"/>
-                    </svg>
-                  </button>
-                </div>
-                <textarea id="promptInput" placeholder="Sahneyi, hareketi ve kamerayı tarif et...">hello</textarea>
+            <div class="field">
+              <div class="field-head">
+                <span class="field-label">Çözünürlük</span>
+                <span class="field-note" id="costTag">42 kredi</span>
               </div>
-
-              <div>
-                <div class="label-row">
-                  <span class="label">Çözünürlük</span>
-                  <span class="cost" id="costEstimate">42 kredi</span>
-                </div>
-                <div class="seg" id="resSeg">
-                  <button type="button" class="on" data-res="480P">480P</button>
-                  <button type="button" data-res="720P">720P</button>
-                  <button type="button" data-res="1080P">1080P</button>
-                </div>
+              <div class="opt-grid" id="resGrid">
+                <button type="button" class="opt on" data-res="480P">480P</button>
+                <button type="button" class="opt" data-res="720P">720P</button>
+                <button type="button" class="opt" data-res="1080P">1080P</button>
               </div>
+            </div>
 
-              <div>
-                <div class="label-row"><span class="label">Süre</span></div>
-                <div class="range">
-                  <input type="range" id="durRange" min="2" max="15" value="6" />
-                  <span class="range-val" id="durVal">6 sn</span>
-                </div>
+            <div class="field">
+              <div class="field-head"><span class="field-label">Süre</span></div>
+              <div class="dur-row">
+                <div class="dur-num"><span id="durNum">6</span><small>sn</small></div>
+                <input type="range" id="durRange" min="2" max="15" value="6" />
               </div>
+            </div>
 
-              <div>
-                <div class="label-row"><span class="label">En / Boy Oranı</span></div>
-                <div class="seg" id="ratioSeg">
-                  <button type="button" class="on" data-ratio="adaptive">adaptive</button>
-                  <button type="button" data-ratio="16:9">16:9</button>
-                  <button type="button" data-ratio="9:16">9:16</button>
-                  <button type="button" data-ratio="1:1">1:1</button>
-                  <button type="button" data-ratio="4:3">4:3</button>
-                  <button type="button" data-ratio="3:4">3:4</button>
-                </div>
+            <div class="field">
+              <div class="field-head"><span class="field-label">En / Boy</span></div>
+              <div class="opt-grid" id="ratioGrid">
+                <button type="button" class="opt on" data-ratio="adaptive">adaptive</button>
+                <button type="button" class="opt" data-ratio="16:9">16:9</button>
+                <button type="button" class="opt" data-ratio="9:16">9:16</button>
+                <button type="button" class="opt" data-ratio="1:1">1:1</button>
+                <button type="button" class="opt" data-ratio="4:3">4:3</button>
+                <button type="button" class="opt" data-ratio="3:4">3:4</button>
               </div>
+            </div>
 
-              <div class="switch-row">
-                <div>
-                  <b>Webshare Proxy (-rotate)</b>
-                  <small>socks5h://p.webshare.io:80</small>
+            <div class="field">
+              <div class="switch">
+                <div class="txt">
+                  <b>Webshare Proxy</b>
+                  <small>socks5h://p.webshare.io:80 · -rotate</small>
                 </div>
                 <label class="sw">
                   <input type="checkbox" id="proxyToggle" {{ 'checked' if proxy_default else '' }} />
                   <i></i>
                 </label>
               </div>
+            </div>
 
-              <button type="submit" class="cta" id="submitBtn">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M5 12h14M13 6l6 6-6 6"/>
-                </svg>
-                <span>Kareleri Oluştur</span>
+            <div class="field">
+              <button type="submit" class="send" id="sendBtn">
+                <span>Render Başlat</span>
+                <span class="r">
+                  <span id="sendCost">42 kredi</span>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                </span>
               </button>
-            </form>
-          </div>
-
-          <!-- Stage preview -->
-          <div class="card">
-            <div class="stage-head">
-              <span class="label">Canlı Sahne</span>
-              <a class="dl" id="stageDl" hidden download>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19h14"/></svg>
-                MP4 İndir
-              </a>
             </div>
-
-            <div class="screen">
-              <div class="empty" id="emptyStage">
-                <span class="tagline">WAN 3.0 · STANDARD</span>
-                <h2>Sinematik video sahnesi</h2>
-                <p>Görsel yüklemezsen Text-to-Video, yalnızca Start yüklersen Start Frame, ikisini birden yüklersen Start + End akar.</p>
-              </div>
-              <div class="empty" id="loadingStage" hidden>
-                <div class="ring"></div>
-                <h2 id="loadTitle">Hazırlanıyor...</h2>
-                <p id="loadSub">İşlem adımları canlı takip ediliyor.</p>
-              </div>
-              <video id="resultVideo" hidden controls autoplay muted loop playsinline></video>
-            </div>
-
-            <div class="stepper">
-              <div class="step" data-step="auth"><b>01</b>Mail & OTP</div>
-              <div class="step" data-step="upload"><b>02</b>Görsel</div>
-              <div class="step" data-step="submit"><b>03</b>İstek</div>
-              <div class="step" data-step="polling"><b>04</b>Render</div>
-              <div class="step" data-step="download"><b>05</b>İndirme</div>
-            </div>
-
-            <div class="dock">
-              <div class="box">
-                <div class="box-head"><span class="label">Son Görevler</span></div>
-                <div class="box-scroll" id="miniTasks"></div>
-              </div>
-              <div class="box">
-                <div class="box-head"><span class="label">Canlı Günlük</span></div>
-                <div class="box-scroll console" id="consoleBox">
-                  <div>[hazır] Stüdyo başlatıldı.</div>
-                </div>
-              </div>
-            </div>
-          </div>
+          </form>
         </div>
-      </section>
 
-      <!-- ================= STAGE ================= -->
-      <section class="view" id="view-stage">
-        <div class="page-head">
-          <div>
-            <h2>Sahne</h2>
-            <p>Seçili görevin canlı durumu ve çıktısı.</p>
-          </div>
-          <div class="row-actions">
-            <select class="seg" id="jobPicker" style="padding:5px 10px"></select>
-            <button class="ic-btn danger" id="removeSelected" title="Seçili görevi kaldır">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/>
-              </svg>
-            </button>
-          </div>
-        </div>
-        <div class="card">
-          <div class="screen" id="stage2Screen">
-            <div class="empty" id="emptyStage2">
-              <span class="tagline">BEKLEMEDE</span>
-              <h2>Henüz seçili görev yok</h2>
-              <p>Oluştur sekmesinden yeni bir görev başlatabilirsin.</p>
+        <!-- Sağ: sahne -->
+        <aside class="stage">
+          <div class="screen">
+            <div class="blank" id="blank1">
+              <span class="pill">WAN 3.0 · STANDARD</span>
+              <h3>Canlı Sahne</h3>
+              <p>Render başlattığında burada adım adım ilerleyişi ve son videoyu görürsün.</p>
             </div>
-            <div class="empty" id="loadingStage2" hidden>
-              <div class="ring"></div>
-              <h2 id="loadTitle2">Hazırlanıyor...</h2>
-              <p id="loadSub2">İşlem adımları canlı takip ediliyor.</p>
+            <div class="blank" id="loading1" hidden>
+              <div class="spinner"></div>
+              <h3 id="t1">Hazırlanıyor</h3>
+              <p id="s1">İşlem adımları canlı takip ediliyor.</p>
             </div>
-            <video id="resultVideo2" hidden controls autoplay muted loop playsinline></video>
+            <video id="vid1" hidden controls autoplay muted loop playsinline></video>
           </div>
-        </div>
-      </section>
 
-      <!-- ================= GALLERY ================= -->
-      <section class="view" id="view-gallery">
-        <div class="page-head">
-          <div>
-            <h2>Galeri</h2>
-            <p>Tamamlanan videolar.</p>
+          <div class="steps" id="stepsBox">
+            <div class="step" data-step="auth"><b>01</b>Mail &amp; OTP</div>
+            <div class="step" data-step="upload"><b>02</b>Görsel</div>
+            <div class="step" data-step="submit"><b>03</b>İstek</div>
+            <div class="step" data-step="polling"><b>04</b>Render</div>
+            <div class="step" data-step="download"><b>05</b>İndirme</div>
           </div>
-        </div>
-        <div class="gal" id="galGrid"></div>
-      </section>
 
-      <!-- ================= TASKS ================= -->
-      <section class="view" id="view-tasks">
-        <div class="page-head">
-          <div>
-            <h2>Görevler</h2>
-            <p>Tüm görevleri yönet, kaldır.</p>
+          <div class="duo">
+            <div class="mini">
+              <div class="mini-head"><span class="field-label">Son Görevler</span></div>
+              <div class="mini-body" id="miniList"></div>
+            </div>
+            <div class="mini">
+              <div class="mini-head"><span class="field-label">Canlı Günlük</span></div>
+              <div class="mini-body" id="logBox"><div class="log">[hazır] Stüdyo başlatıldı.</div></div>
+            </div>
           </div>
-          <button class="ic-btn ghost-gold" id="clearDone">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/>
-            </svg>
-            Tümünü temizle
+        </aside>
+      </div>
+    </section>
+
+    <!-- ============ SAHNE ============ -->
+    <section class="view" id="view-stage">
+      <div class="head-row">
+        <div>
+          <span class="kick">Sahne</span>
+          <h2 class="h-lead">Seçili görevin çıktısı</h2>
+          <p class="sub">Devam eden render'ları izle, tamamlananları indir; işin bittiğinde görevi kaldır.</p>
+        </div>
+        <div class="row-acts">
+          <select class="btn-ghost" id="jobPicker" style="padding:9px 12px"></select>
+          <button class="btn-ghost danger" id="delSelected">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>
+            Görevi Kaldır
           </button>
         </div>
-        <div class="rows" id="taskRows"></div>
-      </section>
-    </div>
-  </div>
+      </div>
+
+      <div class="panel" style="overflow:hidden">
+        <div class="screen" style="aspect-ratio:16/9; border:0; border-radius:0">
+          <div class="blank" id="blank2">
+            <span class="pill">BEKLEMEDE</span>
+            <h3>Seçili görev yok</h3>
+            <p>Oluştur sekmesinden yeni bir render başlatabilirsin.</p>
+          </div>
+          <div class="blank" id="loading2" hidden>
+            <div class="spinner"></div>
+            <h3 id="t2">Hazırlanıyor</h3>
+            <p id="s2">İşlem adımları canlı takip ediliyor.</p>
+          </div>
+          <video id="vid2" hidden controls autoplay muted loop playsinline></video>
+        </div>
+      </div>
+
+      <div class="duo" style="margin-top:14px">
+        <div class="mini">
+          <div class="mini-head"><span class="field-label">Canlı Günlük</span></div>
+          <div class="mini-body" id="logBox2" style="max-height:240px"><div class="log">[hazır] Bekleniyor...</div></div>
+        </div>
+        <div class="mini">
+          <div class="mini-head">
+            <span class="field-label">Görev Bilgisi</span>
+            <a class="dl-btn" id="dlMain" hidden download>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19h14"/></svg>
+              MP4 İndir
+            </a>
+          </div>
+          <div class="mini-body" id="infoBox" style="max-height:240px"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ GALERİ ============ -->
+    <section class="view" id="view-gallery">
+      <div class="head-row">
+        <div>
+          <span class="kick">Galeri</span>
+          <h2 class="h-lead">Tamamlanan videolar</h2>
+          <p class="sub">Render'ı biten tüm çıktılar burada, indirmeye hazır.</p>
+        </div>
+      </div>
+      <div class="grid-g" id="galGrid"></div>
+    </section>
+
+    <!-- ============ GÖREVLER ============ -->
+    <section class="view" id="view-tasks">
+      <div class="head-row">
+        <div>
+          <span class="kick">Görevler</span>
+          <h2 class="h-lead">Kuyruk yönetimi</h2>
+          <p class="sub">Tüm görevleri gör, tek tek ya da toplu olarak kaldır.</p>
+        </div>
+        <button class="btn-ghost danger" id="clearAll">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>
+          Tümünü temizle
+        </button>
+      </div>
+      <div class="rows" id="taskRows"></div>
+    </section>
+  </main>
+
+  <!-- Mobil alt nav -->
+  <nav class="dock" id="dock">
+    <button class="dock-btn on" data-view="gen">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 4v16M4 12h16"/></svg>
+      Oluştur
+    </button>
+    <button class="dock-btn" data-view="stage">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="12.5" rx="2.5"/><path d="M8 20.5h8"/></svg>
+      Sahne
+      <span class="n" id="nActive2" hidden>0</span>
+    </button>
+    <button class="dock-btn" data-view="gallery">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M8 21h8"/><path d="M10 9.5l4 2.5-4 2.5z"/></svg>
+      Galeri
+      <span class="n" id="nGallery2" hidden>0</span>
+    </button>
+    <button class="dock-btn" data-view="tasks">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+      Görevler
+    </button>
+  </nav>
 </div>
 
 <div class="toasts" id="toasts"></div>
 
 <script>
 const RATES = { "480P": 7, "720P": 13, "1080P": 25 };
-const STEP_ORDER = ["auth", "upload", "submit", "polling", "download", "done"];
+const ORDER = ["auth", "upload", "submit", "polling", "download", "done"];
 const el = (id) => document.getElementById(id);
 
 const state = {
@@ -1436,62 +1339,87 @@ function toast(msg, isErr) {
   setTimeout(() => t.remove(), 3200);
 }
 
-async function copyText(text, btn) {
+async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text || "");
-    if (btn) {
-      btn.classList.add("copied");
-      setTimeout(() => btn.classList.remove("copied"), 900);
-    }
-    toast("Kopyalandı");
+    toast("Panoya kopyalandı");
   } catch (e) { toast("Kopyalanamadı", true); }
 }
 
-/* ---------- views ---------- */
+/* ---------- tema ---------- */
+(function initTheme() {
+  const saved = localStorage.getItem("k3-theme");
+  const pref = saved || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  document.documentElement.setAttribute("data-theme", pref);
+  updateThemeMeta(pref);
+})();
+function updateThemeMeta(mode) {
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", mode === "dark" ? "#0c0a09" : "#f7f4ef");
+  el("themeIcon").innerHTML = mode === "dark"
+    ? '<path d="M12 3v2m0 14v2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M3 12h2m14 0h2M5.6 18.4 7 17M17 7l1.4-1.4"/><circle cx="12" cy="12" r="4.2"/>'
+    : '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>';
+}
+el("themeBtn").addEventListener("click", () => {
+  const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", next);
+  localStorage.setItem("k3-theme", next);
+  updateThemeMeta(next);
+});
+
+/* ---------- görünümler ---------- */
 function setView(v) {
   state.view = v;
-  document.querySelectorAll(".view").forEach((s) => s.classList.toggle("active", s.id === "view-" + v));
-  document.querySelectorAll(".rail-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
+  document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.id === "view-" + v));
+  document.querySelectorAll(".tab, .dock-btn").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
-document.querySelectorAll(".rail-btn").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
+document.querySelectorAll(".tab, .dock-btn").forEach((b) =>
+  b.addEventListener("click", () => setView(b.dataset.view))
+);
 
-/* ---------- controls ---------- */
-el("resSeg").addEventListener("click", (e) => {
+/* ---------- kontroller ---------- */
+el("resGrid").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-res]");
   if (!b) return;
   state.resolution = b.dataset.res;
-  el("resSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+  el("resGrid").querySelectorAll(".opt").forEach((x) => x.classList.toggle("on", x === b));
   refreshCost();
 });
 
-el("ratioSeg").addEventListener("click", (e) => {
+el("ratioGrid").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-ratio]");
   if (!b) return;
   state.ratio = b.dataset.ratio;
-  el("ratioSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+  el("ratioGrid").querySelectorAll(".opt").forEach((x) => x.classList.toggle("on", x === b));
 });
 
 el("durRange").addEventListener("input", (e) => {
   state.duration = Number(e.target.value);
-  el("durVal").textContent = state.duration + " sn";
+  el("durNum").textContent = state.duration;
   refreshCost();
 });
 
+el("promptInput").addEventListener("input", (e) => {
+  el("charCount").textContent = e.target.value.length + " karakter";
+});
+el("charCount").textContent = el("promptInput").value.length + " karakter";
+
 function refreshCost() {
   const rate = RATES[state.resolution] || 7;
-  el("costEstimate").textContent = (state.duration * rate) + " kredi (" + state.duration + "sn × " + rate + ")";
+  const total = state.duration * rate;
+  const txt = total + " kredi";
+  el("costTag").textContent = txt + " (" + state.duration + "sn × " + rate + ")";
+  el("sendCost").textContent = txt;
 }
 refreshCost();
-
-el("copyPrompt").addEventListener("click", (e) => copyText(el("promptInput").value, e.currentTarget));
 
 function refreshMode() {
   let label = "Text to Video";
   if (state.startFile && state.endFile) label = "Start + End Frame";
   else if (state.startFile) label = "Start Frame";
   else if (state.endFile) label = "End Frame";
-  el("modeBadge").textContent = label;
+  el("modeTag").textContent = label;
 }
 
 function bindDrop(dropId, inputId, key) {
@@ -1500,14 +1428,15 @@ function bindDrop(dropId, inputId, key) {
   const render = (file) => {
     state[key] = file || null;
     refreshMode();
-    drop.querySelectorAll("img.prev, .prev-bar").forEach((n) => n.remove());
+    drop.querySelectorAll("img.pv, .pv-bar").forEach((n) => n.remove());
     if (file) {
       const img = document.createElement("img");
-      img.className = "prev";
+      img.className = "pv";
       img.src = URL.createObjectURL(file);
+      img.alt = file.name;
       const bar = document.createElement("div");
-      bar.className = "prev-bar";
-      bar.innerHTML = '<span>' + esc(file.name.slice(0, 12)) + '</span><button type="button" aria-label="Kaldır">✕</button>';
+      bar.className = "pv-bar";
+      bar.innerHTML = '<span>' + esc(file.name.slice(0, 14)) + '</span><button type="button" aria-label="Kaldır">✕</button>';
       bar.querySelector("button").addEventListener("click", (ev) => {
         ev.preventDefault(); ev.stopPropagation();
         input.value = ""; render(null);
@@ -1518,20 +1447,20 @@ function bindDrop(dropId, inputId, key) {
   };
 
   input.addEventListener("change", () => input.files && input.files[0] && render(input.files[0]));
-  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("dragover"); });
-  drop.addEventListener("dragleave", () => drop.classList.remove("dragover"));
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
   drop.addEventListener("drop", (e) => {
-    e.preventDefault(); drop.classList.remove("dragover");
+    e.preventDefault(); drop.classList.remove("over");
     if (e.dataTransfer.files && e.dataTransfer.files[0]) render(e.dataTransfer.files[0]);
   });
 }
-bindDrop("startDrop", "startInput", "startFile");
-bindDrop("endDrop", "endInput", "endFile");
+bindDrop("dropStart", "inStart", "startFile");
+bindDrop("dropEnd", "inEnd", "endFile");
 
-/* ---------- submit ---------- */
+/* ---------- render başlat ---------- */
 el("genForm").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const btn = el("submitBtn");
+  const btn = el("sendBtn");
   btn.disabled = true;
   try {
     const fd = new FormData();
@@ -1558,27 +1487,27 @@ el("genForm").addEventListener("submit", async (e) => {
   }
 });
 
-/* ---------- rendering ---------- */
-function updateStepper(step, status) {
-  const idx = STEP_ORDER.indexOf(step);
-  document.querySelectorAll(".step").forEach((item) => {
-    const sIdx = STEP_ORDER.indexOf(item.dataset.step);
-    item.classList.remove("active", "done", "error");
-    if (status === "failed" && sIdx === idx) item.classList.add("error");
-    else if (status === "completed" || (idx > -1 && sIdx < idx)) item.classList.add("done");
-    else if (sIdx === idx) item.classList.add("active");
+/* ---------- çizim ---------- */
+function updateSteps(step, status) {
+  const idx = ORDER.indexOf(step);
+  el("stepsBox").querySelectorAll(".step").forEach((item) => {
+    const si = ORDER.indexOf(item.dataset.step);
+    item.classList.remove("on", "ok");
+    if (status === "failed" && si === idx) item.classList.add("on");
+    else if (status === "completed" || (idx > -1 && si < idx)) item.classList.add("ok");
+    else if (si === idx) item.classList.add("on");
   });
 }
 
-function paintStage(job, ids) {
-  const vid = el(ids.video), empty = el(ids.empty), load = el(ids.loading);
+function paint(job, ids) {
+  const vid = el(ids.video), blank = el(ids.blank), load = el(ids.loading);
   if (!job) {
     vid.hidden = true; vid.removeAttribute("src");
-    empty.hidden = false; load.hidden = true;
+    blank.hidden = false; load.hidden = true;
     return;
   }
   if (job.status === "completed" && job.local_videos && job.local_videos[0]) {
-    empty.hidden = true; load.hidden = true;
+    blank.hidden = true; load.hidden = true;
     const src = job.local_videos[0];
     if (vid.getAttribute("data-src") !== src) {
       vid.setAttribute("data-src", src);
@@ -1587,11 +1516,11 @@ function paintStage(job, ids) {
     }
     vid.hidden = false;
   } else if (job.status === "failed") {
-    vid.hidden = true; empty.hidden = true; load.hidden = false;
-    el(ids.title).textContent = "İşlem başarısız";
+    vid.hidden = true; blank.hidden = true; load.hidden = false;
+    el(ids.title).textContent = "Render başarısız";
     el(ids.sub).textContent = job.error || "Bilinmeyen hata";
   } else {
-    vid.hidden = true; empty.hidden = true; load.hidden = false;
+    vid.hidden = true; blank.hidden = true; load.hidden = false;
     el(ids.title).textContent = job.step_label || "İşleniyor...";
     el(ids.sub).textContent = job.step === "polling"
       ? "Sunucu render ediyor... (" + (job.poll_elapsed || 0) + " sn)"
@@ -1599,55 +1528,71 @@ function paintStage(job, ids) {
   }
 }
 
+function renderLog(id, job) {
+  const box = el(id);
+  box.innerHTML = (job.logs || []).map((l) =>
+    '<div class="log' + (l.includes("HATA:") ? " e" : "") + '">' + esc(l) + "</div>"
+  ).join("") || '<div class="log">[hazır] Bekleniyor...</div>';
+  box.scrollTop = box.scrollHeight;
+}
+
 function renderSelected(job) {
   if (!job) return;
-  if (job.email) el("emailBadge").textContent = job.email;
-  if (job.credits !== null && job.credits !== undefined) el("creditBadge").textContent = job.credits;
-  el("timerBadge").textContent = (job.elapsed || 0) + "s";
-  el("statusDot").className = "dot " + (job.status === "running" || job.status === "queued" ? "live" : "ok");
+  if (job.email) el("emailTxt").textContent = job.email;
+  if (job.credits !== null && job.credits !== undefined) el("creditTxt").textContent = job.credits;
+  el("timerTxt").textContent = (job.elapsed || 0) + "s";
+  el("lamp").className = "lamp " + (job.status === "running" || job.status === "queued" ? "live" : "ok");
 
-  updateStepper(job.step, job.status);
-  paintStage(job, { video: "resultVideo", empty: "emptyStage", loading: "loadingStage", title: "loadTitle", sub: "loadSub" });
-  paintStage(job, { video: "resultVideo2", empty: "emptyStage2", loading: "loadingStage2", title: "loadTitle2", sub: "loadSub2" });
+  updateSteps(job.step, job.status);
+  paint(job, { video: "vid1", blank: "blank1", loading: "loading1", title: "t1", sub: "s1" });
+  paint(job, { video: "vid2", blank: "blank2", loading: "loading2", title: "t2", sub: "s2" });
+  renderLog("logBox", job);
+  renderLog("logBox2", job);
 
-  const dl = el("stageDl");
+  const dl = el("dlMain");
   if (job.status === "completed" && job.local_videos && job.local_videos[0]) {
     dl.href = job.local_videos[0]; dl.hidden = false;
   } else { dl.hidden = true; }
 
-  const box = el("consoleBox");
-  box.innerHTML = (job.logs || []).map((l) =>
-    '<div class="' + (l.includes("HATA:") ? "err" : "") + '">' + esc(l) + "</div>"
-  ).join("") || "<div>[hazır] Bekleniyor...</div>";
-  box.scrollTop = box.scrollHeight;
+  el("infoBox").innerHTML = [
+    ["Durum", job.status],
+    ["Mod", job.mode_label],
+    ["Çözünürlük", job.resolution],
+    ["Süre", job.duration + " sn"],
+    ["Oran", job.ratio],
+    ["Task ID", job.task_id || "—"],
+    ["E-posta", job.email || "—"],
+    ["Geçen süre", (job.elapsed || 0) + " sn"]
+  ].map(([k, v]) =>
+    '<div class="log"><span style="color:var(--ink-3)">' + esc(k) + ':</span> ' + esc(v) + "</div>"
+  ).join("");
 }
 
-function taskMeta(j) {
-  return '<span class="tag ' + j.status + '">' + j.status + "</span>" +
-    '<span class="tag">' + esc(j.mode_label) + "</span>" +
-    '<span class="tag">' + esc(j.resolution) + "</span>" +
-    '<span class="tag">' + j.duration + "sn</span>" +
-    '<span class="tag">' + (j.elapsed || 0) + "s</span>";
+function meta(j) {
+  return '<span class="c ' + j.status + '">' + j.status + "</span>" +
+    '<span class="c">' + esc(j.mode_label) + "</span>" +
+    '<span class="c">' + esc(j.resolution) + "</span>" +
+    '<span class="c">' + j.duration + "sn</span>" +
+    '<span class="c">' + (j.elapsed || 0) + "s</span>";
 }
 
 function renderMini(jobs) {
-  const box = el("miniTasks");
-  if (!jobs.length) { box.innerHTML = '<div class="hint" style="padding:8px">Henüz görev yok.</div>'; return; }
-  box.innerHTML = jobs.slice(0, 8).map((j) => (
-    '<div class="task ' + (j.id === state.selectedJobId ? "sel" : "") + '" data-id="' + j.id + '">' +
-      '<div class="task-top"><div class="tags">' + taskMeta(j) + '</div>' +
-      '<button class="ic-btn danger" data-del="' + j.id + '" title="Görevi kaldır">' +
+  const box = el("miniList");
+  if (!jobs.length) { box.innerHTML = '<div class="log">Henüz görev yok.</div>'; return; }
+  box.innerHTML = jobs.slice(0, 10).map((j) => (
+    '<div class="task ' + (j.id === state.selectedJobId ? "on" : "") + '" data-id="' + j.id + '">' +
+      '<div class="task-top"><div class="chips">' + meta(j) + '</div>' +
+      '<button class="x" data-del="' + j.id + '" title="Görevi kaldır" aria-label="Görevi kaldır">' +
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>' +
-      '</button></div>' +
-      '<div class="task-prompt" title="' + esc(j.prompt) + '">' + esc(j.prompt) + '</div>' +
-    '</div>'
+      "</button></div>" +
+      '<div class="task-p" title="' + esc(j.prompt) + '">' + esc(j.prompt) + "</div>" +
+    "</div>"
   )).join("");
 
   box.querySelectorAll(".task").forEach((c) => c.addEventListener("click", (e) => {
     if (e.target.closest("[data-del]")) return;
     state.selectedJobId = c.dataset.id;
-    const j = state.jobs.find((x) => x.id === state.selectedJobId);
-    renderSelected(j);
+    renderSelected(state.jobs.find((x) => x.id === state.selectedJobId));
     renderMini(state.jobs);
     renderPicker(state.jobs);
   }));
@@ -1664,29 +1609,34 @@ function renderPicker(jobs) {
   ).join("");
   sel.onchange = () => {
     state.selectedJobId = sel.value || null;
-    const j = state.jobs.find((x) => x.id === state.selectedJobId);
-    renderSelected(j);
+    renderSelected(state.jobs.find((x) => x.id === state.selectedJobId));
   };
 }
 
 function renderGallery(jobs) {
   const done = jobs.filter((j) => j.status === "completed" && j.local_videos && j.local_videos.length);
-  el("navGallery").hidden = !done.length;
-  el("navGallery").textContent = done.length;
+  el("nGallery").hidden = !done.length;
+  el("nGallery").textContent = done.length;
+  el("nGallery2").hidden = !done.length;
+  el("nGallery2").textContent = done.length;
+
   const grid = el("galGrid");
-  if (!done.length) { grid.innerHTML = '<div class="hint">Tamamlanan videolar burada listelenecek.</div>'; return; }
+  if (!done.length) {
+    grid.innerHTML = '<div class="empty-note">Tamamlanan videolar burada listelenecek.</div>';
+    return;
+  }
   grid.innerHTML = done.map((j) => (
-    '<article class="gal-card">' +
-      '<div class="gal-media"><video src="' + j.local_videos[0] + '" controls muted loop playsinline preload="metadata"></video></div>' +
-      '<div class="gal-body">' +
-        '<div class="tags"><span class="tag completed">' + esc(j.resolution) + "</span>" +
-          '<span class="tag">' + j.duration + " sn</span>" +
-          '<span class="tag">' + esc(j.ratio) + "</span>" +
-          '<span class="tag">' + esc(j.mode_label) + "</span></div>" +
-        '<div class="gal-prompt" title="' + esc(j.prompt) + '">' + esc(j.prompt) + "</div>" +
-        '<div class="gal-actions">' +
-          '<button class="ic-btn" data-gcopy="' + j.id + '">Prompt kopyala</button>' +
-          '<a class="dl" href="' + j.local_videos[0] + '" download>MP4 indir</a>' +
+    '<article class="gcard">' +
+      '<div class="gmedia"><video src="' + j.local_videos[0] + '" controls muted loop playsinline preload="metadata"></video></div>' +
+      '<div class="gbody">' +
+        '<div class="chips"><span class="c completed">' + esc(j.resolution) + "</span>" +
+          '<span class="c">' + j.duration + " sn</span>" +
+          '<span class="c">' + esc(j.ratio) + "</span>" +
+          '<span class="c">' + esc(j.mode_label) + "</span></div>" +
+        '<div class="gp" title="' + esc(j.prompt) + '">' + esc(j.prompt) + "</div>" +
+        '<div class="gactions">' +
+          '<button class="x" data-gcopy="' + j.id + '">Prompt kopyala</button>' +
+          '<a class="dl-btn" href="' + j.local_videos[0] + '" download>MP4 indir</a>' +
         "</div>" +
       "</div>" +
     "</article>"
@@ -1694,43 +1644,44 @@ function renderGallery(jobs) {
 
   grid.querySelectorAll("[data-gcopy]").forEach((b) => b.addEventListener("click", () => {
     const j = state.jobs.find((x) => x.id === b.dataset.gcopy);
-    if (j) copyText(j.prompt, b);
+    if (j) copyText(j.prompt);
   }));
 }
 
 function renderRows(jobs) {
   const rows = el("taskRows");
-  if (!jobs.length) { rows.innerHTML = '<div class="hint">Görev listesi boş.</div>'; return; }
+  if (!jobs.length) { rows.innerHTML = '<div class="empty-note">Görev listesi boş.</div>'; return; }
   rows.innerHTML = jobs.map((j) => (
     '<div class="row" data-row="' + j.id + '">' +
       '<div class="row-main"><div class="p" title="' + esc(j.prompt) + '">' + esc(j.prompt) + "</div>" +
         '<div class="m">' + esc(j.resolution) + " · " + j.duration + "sn · " + esc(j.ratio) + " · " + esc(j.mode_label) + " · " + (j.elapsed || 0) + "s</div></div>" +
-      '<div class="tags">' + taskMeta(j) + "</div>" +
-      '<div class="row-actions">' +
+      '<div class="chips">' + meta(j) + "</div>" +
+      '<div class="row-acts">' +
         (j.status === "completed" && j.local_videos && j.local_videos[0]
-          ? '<a class="ic-btn ghost-gold" href="' + j.local_videos[0] + '" download title="İndir">' +
+          ? '<a class="x" href="' + j.local_videos[0] + '" download title="İndir">' +
             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19h14"/></svg></a>'
           : "") +
-        '<button class="ic-btn" data-open="' + j.id + '" title="Sahnede aç">' +
-          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="13" rx="2.5"/><path d="M8 20.5h8"/></svg>' +
-        '</button>' +
-        '<button class="ic-btn danger" data-delrow="' + j.id + '" title="Görevi kaldır">' +
+        '<button class="x" data-open="' + j.id + '" title="Sahnede aç">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="12.5" rx="2.5"/><path d="M8 20.5h8"/></svg>' +
+        "</button>" +
+        '<button class="x" data-delrow="' + j.id + '" title="Görevi kaldır">' +
           '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>' +
-        '</button>' +
+        "</button>" +
       "</div>" +
     "</div>"
   )).join("");
 
   rows.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => {
     state.selectedJobId = b.dataset.open;
-    const j = state.jobs.find((x) => x.id === state.selectedJobId);
-    renderSelected(j); renderPicker(state.jobs); renderMini(state.jobs);
+    renderSelected(state.jobs.find((x) => x.id === state.selectedJobId));
+    renderPicker(state.jobs);
+    renderMini(state.jobs);
     setView("stage");
   }));
   rows.querySelectorAll("[data-delrow]").forEach((b) => b.addEventListener("click", () => removeJob(b.dataset.delrow)));
 }
 
-/* ---------- delete ---------- */
+/* ---------- görev kaldırma ---------- */
 async function removeJob(id) {
   const job = state.jobs.find((j) => j.id === id);
   if (job && (job.status === "running" || job.status === "queued")) {
@@ -1747,12 +1698,12 @@ async function removeJob(id) {
   } catch (err) { toast(err.message, true); }
 }
 
-el("removeSelected").addEventListener("click", () => {
-  if (!state.selectedJobId) { toast("Önce görev seç", true); return; }
+el("delSelected").addEventListener("click", () => {
+  if (!state.selectedJobId) { toast("Önce bir görev seç", true); return; }
   removeJob(state.selectedJobId);
 });
 
-el("clearDone").addEventListener("click", async () => {
+el("clearAll").addEventListener("click", async () => {
   try {
     const res = await fetch("/api/jobs", { method: "DELETE" });
     const data = await res.json();
@@ -1771,13 +1722,15 @@ async function sync() {
     state.jobs = jobs;
 
     const active = jobs.filter((j) => j.status === "running" || j.status === "queued");
-    el("navActive").hidden = !active.length;
-    el("navActive").textContent = active.length;
+    el("nActive").hidden = !active.length;
+    el("nActive").textContent = active.length;
+    el("nActive2").hidden = !active.length;
+    el("nActive2").textContent = active.length;
 
     if (!state.selectedJobId && jobs.length) state.selectedJobId = (active[0] || jobs[0]).id;
     const selected = jobs.find((j) => j.id === state.selectedJobId) || null;
     if (selected) renderSelected(selected);
-    else paintStage(null, { video: "resultVideo2", empty: "emptyStage2", loading: "loadingStage2", title: "loadTitle2", sub: "loadSub2" });
+    else paint(null, { video: "vid2", blank: "blank2", loading: "loading2", title: "t2", sub: "s2" });
 
     renderMini(jobs);
     renderPicker(jobs);
