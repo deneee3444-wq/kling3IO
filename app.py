@@ -14,8 +14,12 @@ BASE_DIR = Path(__file__).resolve().parent
 JOBS = {}
 JOBS_LOCK = threading.Lock()
 MAX_JOBS_KEPT = 200
+POLL_INTERVAL_MS = 1500
 
 
+# ---------------------------------------------------------------------------
+# JOB STATE HELPERS
+# ---------------------------------------------------------------------------
 def update_job(job_id, **kwargs):
     with JOBS_LOCK:
         job = JOBS.get(job_id)
@@ -36,6 +40,7 @@ def append_log(job_id, message):
 def serialize_job(job):
     payload = dict(job)
     payload["logs"] = list(job["logs"])
+
     if job["status"] in ("completed", "failed") and job.get("finished_at"):
         payload["elapsed"] = int(job["finished_at"] - job["started_at"])
     else:
@@ -46,9 +51,16 @@ def serialize_job(job):
         payload["poll_elapsed"] = int(end_t - job["poll_started_at"])
     else:
         payload["poll_elapsed"] = 0
+
+    # dosya adlarını dışarı sızdırmamak için temizle
+    payload.pop("start_file_data", None)
+    payload.pop("end_file_data", None)
     return payload
 
 
+# ---------------------------------------------------------------------------
+# WORKER
+# ---------------------------------------------------------------------------
 def run_generation_job(job_id, prompt, resolution, duration, ratio, use_proxy, start_file_data, end_file_data):
     try:
         kling3IO.PROXY_MODE = bool(use_proxy)
@@ -251,8 +263,12 @@ MANIFEST = {
     ],
 }
 
+_PNG_CACHE = {}
+
 
 def render_icon_png(size=180):
+    if size in _PNG_CACHE:
+        return _PNG_CACHE[size]
     try:
         from io import BytesIO
 
@@ -265,9 +281,15 @@ def render_icon_png(size=180):
 
         for y in range(s):
             t = y / s
-            d.line([(0, y), (s, y)], fill=(
-                int(43 + (11 - 43) * t), int(43 + (11 - 43) * t), int(49 + (13 - 49) * t), 255
-            ))
+            d.line(
+                [(0, y), (s, y)],
+                fill=(
+                    int(43 + (11 - 43) * t),
+                    int(43 + (11 - 43) * t),
+                    int(49 + (13 - 49) * t),
+                    255,
+                ),
+            )
 
         mask = Image.new("L", (s, s), 0)
         ImageDraw.Draw(mask).rounded_rectangle([0, 0, s - 1, s - 1], radius=int(s * 0.25), fill=255)
@@ -282,11 +304,17 @@ def render_icon_png(size=180):
         out = img.resize((size, size), Image.LANCZOS)
         buf = BytesIO()
         out.save(buf, format="PNG")
-        return buf.getvalue()
+        data = buf.getvalue()
+        _PNG_CACHE[size] = data
+        return data
     except Exception:
+        _PNG_CACHE[size] = None
         return None
 
 
+# ---------------------------------------------------------------------------
+# ROUTES
+# ---------------------------------------------------------------------------
 @app.route("/")
 def index():
     return render_template_string(HTML_PAGE, proxy_default=kling3IO.PROXY_MODE)
@@ -351,6 +379,7 @@ def api_generate():
         mode_label = "Text to Video"
 
     job_id = str(uuid.uuid4())
+    now = time.time()
     with JOBS_LOCK:
         JOBS[job_id] = {
             "id": job_id,
@@ -362,8 +391,8 @@ def api_generate():
             "resolution": resolution,
             "duration": duration,
             "ratio": ratio,
-            "created_at": time.time(),
-            "started_at": time.time(),
+            "created_at": now,
+            "started_at": now,
             "finished_at": None,
             "poll_started_at": None,
             "poll_finished_at": None,
@@ -375,13 +404,20 @@ def api_generate():
             "logs": [],
             "error": None,
         }
+        # eski görevleri kırp
+        if len(JOBS) > MAX_JOBS_KEPT:
+            ordered = sorted(JOBS.values(), key=lambda x: x["created_at"])
+            for old in ordered[: len(JOBS) - MAX_JOBS_KEPT]:
+                if old["status"] in ("running", "queued"):
+                    continue
+                _delete_job_files(old)
+                JOBS.pop(old["id"], None)
 
-    t = threading.Thread(
+    threading.Thread(
         target=run_generation_job,
         args=(job_id, prompt, resolution, duration, ratio, use_proxy, start_file_data, end_file_data),
         daemon=True,
-    )
-    t.start()
+    ).start()
     return jsonify({"job_id": job_id})
 
 
@@ -444,7 +480,7 @@ def serve_video(filename):
 
 
 # ---------------------------------------------------------------------------
-# ARAYÜZ — glassmorphism, tam mobil, tek akış
+# ARAYÜZ
 # ---------------------------------------------------------------------------
 HTML_PAGE = r"""<!DOCTYPE html>
 <html lang="tr" data-theme="dark">
@@ -569,6 +605,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .led { width: 7px; height: 7px; border-radius: 50%; background: var(--tx-3); flex: 0 0 auto; }
   .led.live { background: var(--ac); animation: blink 1.3s ease-in-out infinite; }
   .led.ok { background: var(--ok); }
+  .led.bad { background: var(--err); }
   @keyframes blink { 50% { opacity: .25; } }
 
   .btn-i {
@@ -797,7 +834,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .cta:active:not(:disabled) { transform: scale(.98); }
   .cta:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
   .cta svg { width: 19px; height: 19px; }
-  .cta .c { font-family: var(--mono); font-size: 12px; font-weight: 600; opacity: .75; }
 
   /* ===== LAYOUT ===== */
   .cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
@@ -1079,7 +1115,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 
         <div class="stack">
           <div class="screen" id="screen">
-            <div class="smsg idle-wrap">
+            <div class="smsg">
               <div class="idle">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>
               </div>
@@ -1171,25 +1207,28 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
 
 /* ---------- STATE ---------- */
-let state = {
+const state = {
   view: 'create',
   res: '480P',
   ratio: '16:9',
   duration: 6,
-  proxy: true,
   startFile: null,
   endFile: null,
   activeJob: null,
   jobs: [],
+  jobsSig: '',
 };
+
 let pollTimer = null;
+let polling = false;
+let jobsLoading = false;
 
 /* ---------- THEME ---------- */
 $('#themeBtn').addEventListener('click', () => {
   const cur = document.documentElement.getAttribute('data-theme') || 'dark';
   const nxt = cur === 'dark' ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', nxt);
-  try { localStorage.setItem('k3t', nxt); } catch(e) {}
+  try { localStorage.setItem('k3t', nxt); } catch (e) {}
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', nxt === 'light' ? '#f2f3f7' : '#0e0e12');
 });
@@ -1210,7 +1249,8 @@ function setView(v) {
   state.view = v;
   $$('.view').forEach(x => x.classList.toggle('on', x.id === 'view-' + v));
   $$('#nav button, #rail button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (v !== 'create') refreshJobs();
+  window.scrollTo({ top: 0 });
 }
 $$('#nav button, #rail button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
 
@@ -1251,11 +1291,18 @@ function wireDrop(dropSel, inputSel, key) {
   const input = $(inputSel);
 
   const render = (file) => {
+    if (drop._blobUrl) {
+      URL.revokeObjectURL(drop._blobUrl);
+      drop._blobUrl = null;
+    }
     drop.querySelectorAll('img, .x').forEach(n => n.remove());
     if (!file) return;
+    const url = URL.createObjectURL(file);
+    drop._blobUrl = url;
     const img = document.createElement('img');
-    img.src = URL.createObjectURL(file);
+    img.src = url;
     drop.appendChild(img);
+
     const x = document.createElement('button');
     x.type = 'button';
     x.className = 'x';
@@ -1289,11 +1336,9 @@ function wireDrop(dropSel, inputSel, key) {
     state[key] = f;
     render(f);
   });
-
-  return render;
 }
-const renderStart = wireDrop('#dropStart', '#startImg', 'startFile');
-const renderEnd = wireDrop('#dropEnd', '#endImg', 'endFile');
+wireDrop('#dropStart', '#startImg', 'startFile');
+wireDrop('#dropEnd', '#endImg', 'endFile');
 
 /* ---------- STEP TRACK ---------- */
 const STEPS = ['auth', 'upload', 'submit', 'polling', 'download'];
@@ -1312,14 +1357,30 @@ function paintStatus(status, label) {
   const led = $('#statusLed');
   const txt = $('#statusText');
   led.className = 'led';
-  if (status === 'running' || status === 'queued') { led.classList.add('live'); txt.textContent = label || 'Çalışıyor'; }
-  else if (status === 'completed') { led.classList.add('ok'); txt.textContent = 'Tamamlandı'; }
-  else if (status === 'failed') { led.classList.add('bad'); txt.textContent = 'Hata'; }
-  else { txt.textContent = 'Hazır'; }
+  if (status === 'running' || status === 'queued') {
+    led.classList.add('live');
+    txt.textContent = label || 'Çalışıyor';
+  } else if (status === 'completed') {
+    led.classList.add('ok');
+    txt.textContent = 'Tamamlandı';
+  } else if (status === 'failed') {
+    led.classList.add('bad');
+    txt.textContent = 'Hata';
+  } else {
+    txt.textContent = 'Hazır';
+  }
+}
+
+/* ---------- ESCAPE ---------- */
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
 }
 
 /* ---------- GENERATE ---------- */
-$('#genBtn').addEventListener('click', async () => {
+const genBtn = $('#genBtn');
+genBtn.addEventListener('click', async () => {
   const fd = new FormData();
   fd.append('prompt', ($('#prompt').value || '').trim() || 'hello');
   fd.append('resolution', state.res);
@@ -1329,8 +1390,7 @@ $('#genBtn').addEventListener('click', async () => {
   if (state.startFile) fd.append('start_image', state.startFile);
   if (state.endFile) fd.append('end_image', state.endFile);
 
-  const btn = $('#genBtn');
-  btn.disabled = true;
+  genBtn.disabled = true;
   toast('Görev başlatılıyor', 'Bağlanıyor...');
 
   try {
@@ -1339,47 +1399,79 @@ $('#genBtn').addEventListener('click', async () => {
     const data = await res.json();
     state.activeJob = data.job_id;
     setView('create');
-    pollActive();
+    startPolling();
   } catch (err) {
     toast('Hata', err.message, 'bad');
   } finally {
-    btn.disabled = false;
+    genBtn.disabled = false;
   }
 });
 
-/* ---------- POLLING ---------- */
-function pollActive() {
-  if (pollTimer) clearTimeout(pollTimer);
-  const jobId = state.activeJob;
-  if (!jobId) return;
-  fetch('/api/jobs/' + jobId)
-    .then(r => r.json())
-    .then(job => {
-      if (job.error) return;
-      paintTrack(job.step, job.status);
-      paintStatus(job.status, job.step_label);
-      $('#stepText').textContent = job.step_label || '';
-      const logs = (job.logs || []).map(l => `<div class="${l.includes('HATA') ? 'e' : ''}">${esc(l)}</div>`).join('');
-      const box = $('#logsBox');
-      box.innerHTML = logs;
-      box.scrollTop = box.scrollHeight;
+/* ---------- TEK ZİNCİRLİ POLLING ---------- */
+function stopPolling() {
+  if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+  polling = false;
+}
 
-      if (job.status === 'completed' && job.local_videos && job.local_videos.length) {
-        showVideo(job.local_videos[0]);
-        $('#screenTitle').textContent = 'Tamamlandı';
-        $('#screenSub').textContent = (job.prompt || '').slice(0, 60);
-        toast('Video hazır', 'Süre: ' + job.elapsed + ' sn', 'ok');
-        return;
-      }
-      if (job.status === 'failed') {
-        $('#screenTitle').textContent = 'Hata';
-        $('#screenSub').textContent = job.error || 'Bir hata oluştu';
-        toast('Hata', job.error || 'Oluşturma başarısız', 'bad');
-        return;
-      }
-      pollTimer = setTimeout(pollActive, 1500);
-    })
-    .catch(() => { pollTimer = setTimeout(pollActive, 2500); });
+function startPolling() {
+  stopPolling();
+  if (!state.activeJob) return;
+  polling = true;
+  pollTick();
+}
+
+async function pollTick() {
+  if (!polling) return;
+  const jobId = state.activeJob;
+  if (!jobId) { stopPolling(); return; }
+
+  try {
+    const r = await fetch('/api/jobs/' + jobId, { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const job = await r.json();
+    if (job.error) { stopPolling(); return; }
+
+    if (state.activeJob !== jobId || document.hidden) {
+      // kullanıcı başka göreve geçti ya da sekme gizli
+      if (document.hidden) return;
+    }
+
+    paintTrack(job.step, job.status);
+    paintStatus(job.status, job.step_label);
+    $('#stepText').textContent = job.step_label || '';
+
+    const box = $('#logsBox');
+    box.innerHTML = (job.logs || [])
+      .map(l => `<div class="${l.includes('HATA') ? 'e' : ''}">${esc(l)}</div>`)
+      .join('');
+    box.scrollTop = box.scrollHeight;
+
+    if (job.status === 'completed' && job.local_videos && job.local_videos.length) {
+      showVideo(job.local_videos[0]);
+      $('#screenTitle').textContent = 'Tamamlandı';
+      $('#screenSub').textContent = (job.prompt || '').slice(0, 60);
+      toast('Video hazır', 'Süre: ' + job.elapsed + ' sn', 'ok');
+      stopPolling();
+      refreshJobs();
+      return;
+    }
+
+    if (job.status === 'failed') {
+      $('#screenTitle').textContent = 'Hata';
+      $('#screenSub').textContent = job.error || 'Bir hata oluştu';
+      toast('Hata', job.error || 'Oluşturma başarısız', 'bad');
+      stopPolling();
+      refreshJobs();
+      return;
+    }
+
+    if (polling) pollTimer = setTimeout(pollTick, 1500);
+  } catch (e) {
+    if (polling) pollTimer = setTimeout(pollTick, 3000);
+  }
 }
 
 function showVideo(url) {
@@ -1390,25 +1482,46 @@ function showVideo(url) {
   v.controls = true;
   v.playsInline = true;
   v.autoplay = true;
+  v.preload = 'metadata';
   screen.appendChild(v);
 }
 
+/* ---------- EKRAN KİLİDİ ---------- */
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+  } else if (state.activeJob && polling) {
+    if (pollTimer) clearTimeout(pollTimer);
+    pollTimer = setTimeout(pollTick, 300);
+  }
+});
+
 /* ---------- JOBS LIST ---------- */
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, c => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  }[c]));
+function jobSignature(jobs) {
+  return jobs.map(j => [j.id, j.status, j.elapsed, (j.local_videos || []).length].join(':')).join('|');
 }
 
 async function refreshJobs() {
+  if (jobsLoading) return;
+  jobsLoading = true;
   try {
-    const r = await fetch('/api/jobs');
+    const r = await fetch('/api/jobs', { cache: 'no-store' });
+    if (!r.ok) return;
     const d = await r.json();
-    state.jobs = d.jobs || [];
-    renderJobs();
-    renderGallery();
+    const list = d.jobs || [];
+    const sig = jobSignature(list);
+    state.jobs = list;
+    if (sig !== state.jobsSig) {
+      state.jobsSig = sig;
+      renderJobs();
+      renderGallery();
+    }
     paintBadges();
-  } catch (e) {}
+  } catch (e) {
+    // sessizce geç
+  } finally {
+    jobsLoading = false;
+  }
 }
 
 function statusLabel(s) {
@@ -1432,10 +1545,11 @@ function renderJobs() {
   list.innerHTML = state.jobs.map(j => {
     const active = state.activeJob === j.id ? ' on' : '';
     const canDel = !(j.status === 'running' || j.status === 'queued');
-    const tagCls = j.status === 'running' ? 'running' : (j.status === 'completed' ? 'completed' : (j.status === 'failed' ? 'failed' : ''));
+    const tagCls = j.status === 'running' ? 'running'
+      : (j.status === 'completed' ? 'completed' : (j.status === 'failed' ? 'failed' : ''));
     return `
-      <div class="jcard${active}" data-id="${j.id}">
-        <div class="jmain" data-open="${j.id}">
+      <div class="jcard${active}" data-id="${esc(j.id)}">
+        <div class="jmain" data-open="${esc(j.id)}">
           <div class="jtagrow">
             <span class="tg ${tagCls}">${esc(statusLabel(j.status))}</span>
             <span class="tg">${esc(j.mode_label || '')}</span>
@@ -1445,7 +1559,7 @@ function renderJobs() {
           <div class="jp">${esc((j.prompt || '').slice(0, 80) || '(boş)')}</div>
           <div class="jm">${j.task_id ? esc(j.task_id) : '—'} · ${j.elapsed}s</div>
         </div>
-        <button class="sq bad" data-del="${j.id}" ${canDel ? '' : 'disabled'} title="Kaldır">
+        <button class="sq bad" data-del="${esc(j.id)}" ${canDel ? '' : 'disabled'} title="Kaldır">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/></svg>
         </button>
       </div>
@@ -1456,28 +1570,35 @@ function renderJobs() {
 $('#jobList').addEventListener('click', async (e) => {
   const delBtn = e.target.closest('[data-del]');
   if (delBtn) {
+    e.stopPropagation();
     const id = delBtn.dataset.del;
     delBtn.disabled = true;
     try {
       const r = await fetch('/api/jobs/' + id, { method: 'DELETE' });
-      if (!r.ok) {
-        const d = await r.json();
-        throw new Error(d.error || 'Silinemedi');
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'Silinemedi');
+      if (state.activeJob === id) {
+        state.activeJob = null;
+        stopPolling();
+        $('#screen').innerHTML =
+          '<div class="smsg"><div class="h">Hazır</div><div class="p">Prompt yaz ve oluştur</div></div>';
       }
-      if (state.activeJob === id) state.activeJob = null;
       toast('Görev kaldırıldı', '', 'ok');
-      refreshJobs();
+      state.jobsSig = '';
+      await refreshJobs();
     } catch (err) {
       toast('Silinemedi', err.message, 'bad');
       delBtn.disabled = false;
     }
     return;
   }
+
   const open = e.target.closest('[data-open]');
   if (open) {
-    state.activeJob = open.dataset.open;
+    const id = open.dataset.open;
+    state.activeJob = id;
     setView('create');
-    pollActive();
+    startPolling();
     renderJobs();
   }
 });
@@ -1487,7 +1608,8 @@ $('#clearAll').addEventListener('click', async () => {
     const r = await fetch('/api/jobs', { method: 'DELETE' });
     if (!r.ok) throw new Error('Temizlenemedi');
     toast('Tümü temizlendi', '', 'ok');
-    refreshJobs();
+    state.jobsSig = '';
+    await refreshJobs();
   } catch (err) {
     toast('Hata', err.message, 'bad');
   }
@@ -1511,7 +1633,7 @@ function renderGallery() {
       <div class="gbody">
         <div class="jp">${esc((j.prompt || '').slice(0, 60))}</div>
         <div class="jm">${esc(j.resolution || '')} · ${j.duration}sn · ${j.elapsed}s</div>
-        <button class="sq bad" style="width:auto;padding:0 14px;border-radius:12px;height:42px" data-del="${j.id}">Kaldır</button>
+        <button class="sq bad" style="width:auto;padding:0 14px;border-radius:12px;height:42px" data-del="${esc(j.id)}">Kaldır</button>
       </div>
     </div>
   `).join('');
@@ -1523,12 +1645,11 @@ $('#galleryGrid').addEventListener('click', async (e) => {
   const id = delBtn.dataset.del;
   try {
     const r = await fetch('/api/jobs/' + id, { method: 'DELETE' });
-    if (!r.ok) {
-      const d = await r.json();
-      throw new Error(d.error || 'Silinemedi');
-    }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Silinemedi');
     toast('Video kaldırıldı', '', 'ok');
-    refreshJobs();
+    state.jobsSig = '';
+    await refreshJobs();
   } catch (err) {
     toast('Silinemedi', err.message, 'bad');
   }
@@ -1551,13 +1672,17 @@ function paintBadges() {
 
 /* ---------- INIT ---------- */
 $('#proxyToggle').checked = {{ 'true' if proxy_default else 'false' }};
-state.proxy = $('#proxyToggle').checked;
-
 refreshJobs();
-setInterval(refreshJobs, 4000);
 setInterval(() => {
-  if (state.activeJob) pollActive();
-}, 1500);
+  if (!document.hidden && !polling) refreshJobs();
+}, 6000);
 </script>
 </body>
 </html>"""
+
+
+# ---------------------------------------------------------------------------
+# ENTRY POINT — tek iş parçacıklı bloklamayı önlemek için threaded=True
+# ---------------------------------------------------------------------------
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000, threaded=True, debug=False)
