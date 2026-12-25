@@ -56,6 +56,17 @@ def serialize_job(job):
     return payload
 
 
+def _delete_job_files(job):
+    for rel in job.get("local_videos") or []:
+        name = rel.rsplit("/", 1)[-1]
+        fpath = BASE_DIR / name
+        try:
+            if fpath.is_file():
+                fpath.unlink()
+        except OSError:
+            pass
+
+
 # ---------------------------------------------------------------------------
 # WORKER
 # ---------------------------------------------------------------------------
@@ -225,126 +236,301 @@ def run_generation_job(job_id, prompt, resolution, duration, ratio, use_proxy, s
 
 
 # ---------------------------------------------------------------------------
-# TEK KAYNAK İKON
+# ===== İKON SİSTEMİ — TEK KAYNAK ==========================================
+# Tüm ikonlar (sekme, uygulama, apple, PWA, maskable) bu tek geometriden üretilir.
 # ---------------------------------------------------------------------------
-APP_ICON_SVG = r"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+ICON_VIEW = 1024
+ICON_RADIUS = 236
+
+ICON_BG_TOP = "#2c2c34"
+ICON_BG_BOT = "#0b0b0f"
+ICON_AC_A = "#ff7a59"
+ICON_AC_B = "#ffc46b"
+
+
+def _icon_background(bleed=False):
+    r = 0 if bleed else ICON_RADIUS
+    return f"""
   <defs>
-    <linearGradient id="k1" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2b2b31"/>
-      <stop offset="1" stop-color="#0b0b0d"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0" stop-color="{ICON_BG_TOP}"/>
+      <stop offset="1" stop-color="{ICON_BG_BOT}"/>
     </linearGradient>
-    <linearGradient id="k2" x1="0" y1="1" x2="1" y2="0">
-      <stop offset="0" stop-color="#ff7a59"/>
-      <stop offset="1" stop-color="#ffcc66"/>
+    <linearGradient id="fg" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="{ICON_AC_A}"/>
+      <stop offset="1" stop-color="{ICON_AC_B}"/>
     </linearGradient>
   </defs>
-  <rect width="256" height="256" rx="64" fill="url(#k1)"/>
-  <rect x="1.5" y="1.5" width="253" height="253" rx="62.5" fill="none"
-        stroke="#ffffff" stroke-opacity="0.08" stroke-width="3"/>
-  <path d="M84 70v116" stroke="url(#k2)" stroke-width="20" stroke-linecap="round"/>
-  <path d="M108 128 170 74" stroke="url(#k2)" stroke-width="20" stroke-linecap="round"/>
-  <path d="M108 128 174 182" stroke="url(#k2)" stroke-width="20" stroke-linecap="round"/>
-</svg>"""
+  <rect x="0" y="0" width="{ICON_VIEW}" height="{ICON_VIEW}" rx="{r}" ry="{r}" fill="url(#bg)"/>"""
 
-MANIFEST = {
-    "id": "k3l",
-    "name": "Kling 3",
-    "short_name": "K3",
-    "start_url": "/",
-    "display": "standalone",
-    "background_color": "#0e0e12",
-    "theme_color": "#0e0e12",
-    "orientation": "any",
-    "icons": [
-        {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"},
-        {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
-        {"src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png"},
-    ],
-}
+
+def _icon_glyph(scale=1.0, stroke=104):
+    c = ICON_VIEW / 2
+
+    def tx(x):
+        return c + (x - c) * scale
+
+    def ty(y):
+        return c + (y - c) * scale
+
+    lx = tx(372.0)
+    jx = tx(512.0)
+    ax = tx(686.0)
+    yt = ty(286.0)
+    ym = ty(512.0)
+    yb = ty(738.0)
+
+    parts = [
+        f'<path d="M{lx:.1f} {yt:.1f} L{lx:.1f} {yb:.1f}" stroke="url(#fg)" stroke-width="{stroke:.0f}" stroke-linecap="round" fill="none"/>',
+        f'<path d="M{jx:.1f} {ym:.1f} L{ax:.1f} {yt:.1f}" stroke="url(#fg)" stroke-width="{stroke:.0f}" stroke-linecap="round" fill="none"/>',
+        f'<path d="M{jx:.1f} {ym:.1f} L{ax:.1f} {yb:.1f}" stroke="url(#fg)" stroke-width="{stroke:.0f}" stroke-linecap="round" fill="none"/>',
+    ]
+    return "\n  ".join(parts)
+
+
+def icon_svg(variant="standard"):
+    if variant == "maskable":
+        bg = _icon_background(bleed=True)
+        glyph = _icon_glyph(scale=0.72, stroke=118)
+    elif variant == "tight":
+        bg = _icon_background()
+        glyph = _icon_glyph(scale=1.06, stroke=124)
+    else:
+        bg = _icon_background()
+        glyph = _icon_glyph(scale=1.0, stroke=104)
+
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {ICON_VIEW} {ICON_VIEW}" '
+        f'width="{ICON_VIEW}" height="{ICON_VIEW}" shape-rendering="geometricPrecision">'
+        f"{bg}\n  {glyph}\n</svg>"
+    )
+
+
+def icon_svg_data_uri(variant="standard"):
+    from urllib.parse import quote
+
+    return "data:image/svg+xml," + quote(icon_svg(variant), safe="")
+
 
 _PNG_CACHE = {}
+_PNG_LOCK = threading.Lock()
 
 
-def render_icon_png(size=180):
-    if size in _PNG_CACHE:
-        return _PNG_CACHE[size]
+def render_icon_png(size=192, variant="standard", rounded=True):
+    key = (size, variant, rounded)
+    with _PNG_LOCK:
+        if key in _PNG_CACHE:
+            return _PNG_CACHE[key]
+
     try:
         from io import BytesIO
 
         from PIL import Image, ImageDraw
 
-        sc = 8
-        s = size * sc
-        img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+        S = size * 4
+        img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
 
-        for y in range(s):
-            t = y / s
-            d.line(
-                [(0, y), (s, y)],
-                fill=(
-                    int(43 + (11 - 43) * t),
-                    int(43 + (11 - 43) * t),
-                    int(49 + (13 - 49) * t),
-                    255,
-                ),
-            )
+        top = (44, 44, 52)
+        bot = (11, 11, 15)
+        for y in range(S):
+            t = y / max(S - 1, 1)
+            col = tuple(int(top[i] + (bot[i] - top[i]) * t) for i in range(3))
+            d.line([(0, y), (S, y)], fill=col + (255,))
 
-        mask = Image.new("L", (s, s), 0)
-        ImageDraw.Draw(mask).rounded_rectangle([0, 0, s - 1, s - 1], radius=int(s * 0.25), fill=255)
-        img.putalpha(mask)
+        radius = 0 if (not rounded or variant == "maskable") else int(S * (ICON_RADIUS / ICON_VIEW))
+        if radius > 0:
+            mask = Image.new("L", (S, S), 0)
+            ImageDraw.Draw(mask).rounded_rectangle([0, 0, S - 1, S - 1], radius=radius, fill=255)
+            img.putalpha(mask)
 
-        warm = (255, 140, 96, 255)
-        w = int(s * 0.078)
-        d.line([(int(s * 0.328), int(s * 0.273)), (int(s * 0.328), int(s * 0.727))], fill=warm, width=w)
-        d.line([(int(s * 0.422), int(s * 0.5)), (int(s * 0.664), int(s * 0.289))], fill=(255, 170, 110, 255), width=w)
-        d.line([(int(s * 0.422), int(s * 0.5)), (int(s * 0.68), int(s * 0.711))], fill=warm, width=w)
+        if variant == "maskable":
+            scale, stroke = 0.72, 118
+        elif variant == "tight":
+            scale, stroke = 1.06, 124
+        else:
+            scale, stroke = 1.0, 104
+
+        c = ICON_VIEW / 2
+
+        def tx(x):
+            return (c + (x - c) * scale) / ICON_VIEW * S
+
+        def ty(y):
+            return (c + (y - c) * scale) / ICON_VIEW * S
+
+        lx = tx(372.0)
+        jx = tx(512.0)
+        ax = tx(686.0)
+        yt = ty(286.0)
+        ym = ty(512.0)
+        yb = ty(738.0)
+
+        w = int(stroke / ICON_VIEW * S)
+        cap = w / 2
+
+        fg_a = (255, 122, 89)
+        fg_b = (255, 196, 107)
+
+        def blend(t):
+            return tuple(int(fg_a[i] + (fg_b[i] - fg_a[i]) * t) for i in range(3)) + (255,)
+
+        d.line([(lx, yt + cap), (lx, yb - cap)], fill=fg_a + (255,), width=w)
+        d.ellipse([lx - cap, yt - cap, lx + cap, yt + cap], fill=fg_a + (255,))
+        d.ellipse([lx - cap, yb - cap, lx + cap, yb + cap], fill=fg_a + (255,))
+
+        def arm(x1, y1, x2, y2):
+            steps = 56
+            for i in range(steps):
+                t0 = i / steps
+                t1 = (i + 1) / steps
+                mx0 = x1 + (x2 - x1) * t0
+                my0 = y1 + (y2 - y1) * t0
+                mx1 = x1 + (x2 - x1) * t1
+                my1 = y1 + (y2 - y1) * t1
+                d.line([(mx0, my0), (mx1, my1)], fill=blend(t0), width=w)
+            d.ellipse([x1 - cap, y1 - cap, x1 + cap, y1 + cap], fill=blend(0))
+            d.ellipse([x2 - cap, y2 - cap, x2 + cap, y2 + cap], fill=blend(1))
+
+        arm(jx, ym, ax, yt)
+        arm(jx, ym, ax, yb)
 
         out = img.resize((size, size), Image.LANCZOS)
         buf = BytesIO()
-        out.save(buf, format="PNG")
+        out.save(buf, format="PNG", optimize=True)
         data = buf.getvalue()
-        _PNG_CACHE[size] = data
+
+        with _PNG_LOCK:
+            _PNG_CACHE[key] = data
         return data
     except Exception:
-        _PNG_CACHE[size] = None
+        with _PNG_LOCK:
+            _PNG_CACHE[key] = None
         return None
 
 
+MANIFEST = {
+    "id": "/",
+    "name": "Kling 3",
+    "short_name": "K3",
+    "description": "Kling 3 Video Studio",
+    "start_url": "/",
+    "scope": "/",
+    "display": "standalone",
+    "display_override": ["standalone", "minimal-ui"],
+    "background_color": "#0e0e12",
+    "theme_color": "#0e0e12",
+    "orientation": "any",
+    "icons": [
+        {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
+        {"src": "/icon-maskable.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable"},
+        {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+        {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+        {"src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+        {"src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any"},
+    ],
+}
+
+
 # ---------------------------------------------------------------------------
-# ROUTES
+# ROUTES — İKONLAR
 # ---------------------------------------------------------------------------
-@app.route("/")
-def index():
-    return render_template_string(HTML_PAGE, proxy_default=kling3IO.PROXY_MODE)
+def _svg_response(svg, cache="public, max-age=86400"):
+    return Response(svg, mimetype="image/svg+xml", headers={"Cache-Control": cache})
+
+
+def _png_or_svg(size, variant, rounded, fallback_svg):
+    png = render_icon_png(size, variant, rounded)
+    if png:
+        return Response(png, mimetype="image/png", headers={"Cache-Control": "public, max-age=86400"})
+    return _svg_response(fallback_svg)
 
 
 @app.route("/icon.svg")
 def app_icon_svg():
-    return Response(APP_ICON_SVG, mimetype="image/svg+xml", headers={"Cache-Control": "public, max-age=604800"})
+    return _svg_response(icon_svg("standard"))
+
+
+@app.route("/icon-maskable.svg")
+def app_icon_maskable_svg():
+    return _svg_response(icon_svg("maskable"))
+
+
+@app.route("/icon-tight.svg")
+def app_icon_tight_svg():
+    return _svg_response(icon_svg("tight"))
+
+
+@app.route("/favicon.svg")
+def favicon_svg():
+    return _svg_response(icon_svg("tight"))
 
 
 @app.route("/favicon.ico")
 def favicon():
-    png = render_icon_png(64)
-    if png:
-        return Response(png, mimetype="image/png", headers={"Cache-Control": "public, max-age=604800"})
-    return Response(APP_ICON_SVG, mimetype="image/svg+xml", headers={"Cache-Control": "public, max-age=604800"})
+    try:
+        from io import BytesIO
+
+        from PIL import Image
+
+        sizes = [16, 32, 48]
+        images = []
+        for s in sizes:
+            data = render_icon_png(s, "tight" if s <= 32 else "standard", rounded=True)
+            if data:
+                images.append(Image.open(BytesIO(data)).convert("RGBA"))
+        if images:
+            buf = BytesIO()
+            images[0].save(buf, format="ICO", sizes=[(s, s) for s in sizes], append_images=images[1:])
+            return Response(buf.getvalue(), mimetype="image/x-icon",
+                            headers={"Cache-Control": "public, max-age=86400"})
+    except Exception:
+        pass
+    return _svg_response(icon_svg("tight"))
 
 
 @app.route("/apple-touch-icon.png")
+@app.route("/apple-touch-icon-precomposed.png")
+def apple_touch_icon():
+    return _png_or_svg(180, "standard", False, icon_svg("standard"))
+
+
 @app.route("/icon-192.png")
-def icon_png():
-    size = 192 if request.path.endswith("192.png") else 180
-    png = render_icon_png(size)
-    if png:
-        return Response(png, mimetype="image/png", headers={"Cache-Control": "public, max-age=604800"})
-    return Response(APP_ICON_SVG, mimetype="image/svg+xml", headers={"Cache-Control": "public, max-age=604800"})
+def icon_192():
+    return _png_or_svg(192, "standard", True, icon_svg("standard"))
+
+
+@app.route("/icon-512.png")
+def icon_512():
+    return _png_or_svg(512, "standard", True, icon_svg("standard"))
+
+
+@app.route("/icon-maskable-192.png")
+def icon_maskable_192():
+    return _png_or_svg(192, "maskable", False, icon_svg("maskable"))
+
+
+@app.route("/icon-maskable-512.png")
+def icon_maskable_512():
+    return _png_or_svg(512, "maskable", False, icon_svg("maskable"))
 
 
 @app.route("/manifest.webmanifest")
 def manifest():
     return Response(json.dumps(MANIFEST), mimetype="application/manifest+json")
+
+
+# ---------------------------------------------------------------------------
+# ROUTES — UYGULAMA
+# ---------------------------------------------------------------------------
+@app.route("/")
+def index():
+    return render_template_string(
+        HTML_PAGE,
+        proxy_default=kling3IO.PROXY_MODE,
+        ICON_STD_DATA_URI=icon_svg_data_uri("standard"),
+        ICON_TIGHT_DATA_URI=icon_svg_data_uri("tight"),
+    )
 
 
 @app.route("/api/generate", methods=["POST"])
@@ -436,17 +622,6 @@ def api_job_status(job_id):
         return jsonify(serialize_job(job))
 
 
-def _delete_job_files(job):
-    for rel in job.get("local_videos") or []:
-        name = rel.rsplit("/", 1)[-1]
-        fpath = BASE_DIR / name
-        try:
-            if fpath.is_file():
-                fpath.unlink()
-        except OSError:
-            pass
-
-
 @app.route("/api/jobs/<job_id>", methods=["DELETE"])
 def api_job_delete(job_id):
     with JOBS_LOCK:
@@ -478,7 +653,7 @@ def serve_video(filename):
 
 
 # ---------------------------------------------------------------------------
-# ARAYÜZ  (TAM RESPONSIVE — mobil + tablet + masaüstü)
+# ARAYÜZ
 # ---------------------------------------------------------------------------
 HTML_PAGE = r"""<!DOCTYPE html>
 <html lang="tr" data-theme="dark">
@@ -489,87 +664,139 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <meta name="color-scheme" content="dark light" />
 <title>Kling 3</title>
 
-<link rel="icon" type="image/svg+xml" href="/icon.svg" />
-<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+<!-- SEKME İKONU — tek kaynaklı SVG, her boyutta aynı görünür -->
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
 <link rel="shortcut icon" href="/favicon.ico" />
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+<link rel="apple-touch-icon-precomposed" href="/apple-touch-icon-precomposed.png" />
+<link rel="mask-icon" href="/favicon.svg" color="#ff7a59" />
 <link rel="manifest" href="/manifest.webmanifest" />
+
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-title" content="K3" />
+<meta name="apple-mobile-web-app-title" content="Kling 3" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 
-<script>try{var t=localStorage.getItem('k3t');if(t)document.documentElement.setAttribute('data-theme',t);else if(matchMedia('(prefers-color-scheme:light)').matches)document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
+<script>
+try {
+  var t = localStorage.getItem('k3t');
+  if (!t) t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', t);
+  var m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.setAttribute('content', t === 'light' ? '#f2f3f7' : '#0e0e12');
+} catch (e) {}
+</script>
 
 <style>
   /* ===================================================================
-     TASARIM TOKENLARI
+     TASARIM TOKENLARI — light/dark her yere otomatik uygulanır
      =================================================================== */
-  :root {
-    --bg: #0e0e12;
-    --bg-2: #17171d;
-    --bg-3: #1f1f27;
-    --bg-glass: rgba(23, 23, 29, 0.72);
-    --ln: rgba(255, 255, 255, 0.07);
-    --ln-2: rgba(255, 255, 255, 0.14);
-    --tx: #f5f5f7;
-    --tx-2: #a1a1ad;
-    --tx-3: #6a6a78;
-    --ac: #ff8a5b;
-    --ac-2: #ffc46b;
-    --ac-ink: #1a0f08;
-    --ok: #34d399;
-    --err: #ff6b6b;
-    --glow: 0 18px 50px color-mix(in srgb, var(--ac) 30%, transparent);
+  :root, html[data-theme="dark"] {
+    color-scheme: dark;
+
+    --bg:        #0e0e12;
+    --bg-2:      #17171d;
+    --bg-3:      #1f1f27;
+    --bg-glass:  rgba(23, 23, 29, 0.74);
+    --bg-hover:  #23232c;
+
+    --ln:        rgba(255, 255, 255, 0.07);
+    --ln-2:      rgba(255, 255, 255, 0.16);
+
+    --tx:        #f5f5f7;
+    --tx-2:      #a1a1ad;
+    --tx-3:      #6f6f7e;
+    --tx-inv:    #0e0e12;
+
+    --ac:        #ff8a5b;
+    --ac-2:      #ffc46b;
+    --ac-ink:    #1a0f08;
+    --ac-soft:   rgba(255, 138, 91, 0.16);
+
+    --ok:        #34d399;
+    --ok-soft:   rgba(52, 211, 153, 0.16);
+    --err:       #ff6b6b;
+    --err-soft:  rgba(255, 107, 107, 0.16);
+
+    --stage:     #050506;
+    --stage-tx:  #fafafa;
+    --stage-tx2: rgba(250, 250, 250, 0.55);
+    --stage-ln:  rgba(255, 255, 255, 0.10);
+    --stage-ctl: rgba(11, 11, 13, 0.82);
+
+    --shadow:    0 10px 34px rgba(0, 0, 0, 0.30);
+    --shadow-lg: 0 18px 50px rgba(0, 0, 0, 0.42);
+    --glow:      0 18px 50px rgba(255, 138, 91, 0.30);
+
     --sb: env(safe-area-inset-bottom, 0px);
     --st: env(safe-area-inset-top, 0px);
     --sl: env(safe-area-inset-left, 0px);
     --sr: env(safe-area-inset-right, 0px);
     --gut: clamp(12px, 3.6vw, 20px);
     --r-card: clamp(18px, 4.2vw, 24px);
-    --r-in: clamp(13px, 3.4vw, 17px);
+    --r-in:   clamp(13px, 3.4vw, 17px);
     --tap: 44px;
+
     --sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', Roboto, system-ui, sans-serif;
     --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
   }
+
   html[data-theme="light"] {
-    --bg: #f2f3f7;
-    --bg-2: #ffffff;
-    --bg-3: #eaecf2;
-    --bg-glass: rgba(255, 255, 255, 0.78);
-    --ln: rgba(10, 10, 20, 0.08);
-    --ln-2: rgba(10, 10, 20, 0.16);
-    --tx: #0c0c14;
-    --tx-2: #5b5b6b;
-    --tx-3: #9595a6;
-    --ac: #f4692f;
-    --ac-2: #f7a53d;
-    --ac-ink: #ffffff;
-    --ok: #0f9d58;
-    --err: #e5484d;
-    --glow: 0 18px 40px color-mix(in srgb, var(--ac) 26%, transparent);
+    color-scheme: light;
+
+    --bg:        #f2f3f7;
+    --bg-2:      #ffffff;
+    --bg-3:      #eaecf2;
+    --bg-glass:  rgba(255, 255, 255, 0.80);
+    --bg-hover:  #eef0f6;
+
+    --ln:        rgba(12, 14, 26, 0.09);
+    --ln-2:      rgba(12, 14, 26, 0.18);
+
+    --tx:        #0c0c14;
+    --tx-2:      #565666;
+    --tx-3:      #8c8c9c;
+    --tx-inv:    #ffffff;
+
+    --ac:        #f4692f;
+    --ac-2:      #f7a53d;
+    --ac-ink:    #ffffff;
+    --ac-soft:   rgba(244, 105, 47, 0.12);
+
+    --ok:        #0f9d58;
+    --ok-soft:   rgba(15, 157, 88, 0.13);
+    --err:       #e5484d;
+    --err-soft:  rgba(229, 72, 77, 0.13);
+
+    --stage:     #0b0b0f;
+    --stage-tx:  #fafafa;
+    --stage-tx2: rgba(250, 250, 250, 0.55);
+    --stage-ln:  rgba(255, 255, 255, 0.12);
+    --stage-ctl: rgba(11, 11, 13, 0.82);
+
+    --shadow:    0 8px 26px rgba(16, 24, 40, 0.08);
+    --shadow-lg: 0 16px 44px rgba(16, 24, 40, 0.14);
+    --glow:      0 16px 40px rgba(244, 105, 47, 0.24);
   }
 
-  /* ===================================================================
-     RESET + TAŞMA KONTROLÜ
-     =================================================================== */
   *, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html { -webkit-text-size-adjust: 100%; }
 
   html, body {
     margin: 0; padding: 0;
-    width: 100%;
-    max-width: 100%;
+    width: 100%; max-width: 100%;
     overflow-x: hidden;
     overflow-x: clip;
   }
-  html { overflow-y: auto; scroll-behavior: auto; }
+  html { overflow-y: auto; }
 
   body {
     min-height: 100vh;
     min-height: 100dvh;
     min-height: -webkit-fill-available;
-    background: var(--bg);
+    background-color: var(--bg);
     color: var(--tx);
     font-family: var(--sans);
     font-size: clamp(13.5px, 3.6vw, 16px);
@@ -580,9 +807,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
       radial-gradient(60vw 60vw at 8% -10%, color-mix(in srgb, var(--ac) 14%, transparent), transparent 70%),
       radial-gradient(50vw 50vw at 100% 0%, color-mix(in srgb, var(--ac-2) 10%, transparent), transparent 72%);
     background-repeat: no-repeat;
+    background-attachment: fixed;
+    transition: background-color .28s ease, color .28s ease;
     -webkit-overflow-scrolling: touch;
   }
-  /* Her eleman kendi alanına hapsolur — dışarı taşma imkânsız */
   body * { min-width: 0; max-width: 100%; }
 
   button, input, textarea, select { font: inherit; color: inherit; }
@@ -592,15 +820,11 @@ HTML_PAGE = r"""<!DOCTYPE html>
   ::selection { background: var(--ac); color: var(--ac-ink); }
   ::-webkit-scrollbar { width: 0; height: 0; }
 
-  /* Uzun kelimeler asla taşmaz */
   .brand b, .jp, .jm, .smsg .h, .smsg .p, .logs, .tg, .empty .h, .empty .p {
     overflow-wrap: anywhere;
     word-break: break-word;
   }
 
-  /* ===================================================================
-     SHELL
-     =================================================================== */
   .app {
     min-height: 100vh;
     min-height: 100dvh;
@@ -612,9 +836,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     padding-right: var(--sr);
   }
 
-  /* ===================================================================
-     HEADER
-     =================================================================== */
+  /* ---------- HEADER ---------- */
   .bar {
     position: sticky; top: 0; z-index: 50;
     padding-top: var(--st);
@@ -622,14 +844,12 @@ HTML_PAGE = r"""<!DOCTYPE html>
     backdrop-filter: saturate(180%) blur(26px);
     -webkit-backdrop-filter: saturate(180%) blur(26px);
     border-bottom: 1px solid var(--ln);
+    transition: background-color .28s ease, border-color .28s ease;
   }
   .bar-in {
-    width: 100%;
-    max-width: 1180px;
+    width: 100%; max-width: 1180px;
     margin: 0 auto;
-    display: flex;
-    align-items: center;
-    gap: 8px;
+    display: flex; align-items: center; gap: 8px;
     padding: 9px var(--gut);
     min-height: 54px;
   }
@@ -640,11 +860,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     flex: 0 0 auto;
     box-shadow: 0 6px 18px color-mix(in srgb, var(--ac) 26%, transparent);
   }
-  .brand {
-    display: flex; flex-direction: column;
-    flex: 1 1 auto;
-    min-width: 0;
-  }
+  .brand { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
   .brand b {
     font-size: clamp(13.5px, 3.9vw, 15px);
     font-weight: 700; letter-spacing: -0.02em; line-height: 1.15;
@@ -658,15 +874,11 @@ HTML_PAGE = r"""<!DOCTYPE html>
     text-transform: uppercase;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .bar-right {
-    display: flex; align-items: center; gap: 8px;
-    flex: 0 0 auto;
-  }
+  .bar-right { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
 
   .pill {
     display: inline-flex; align-items: center; gap: 6px;
-    height: 34px;
-    padding: 0 11px;
+    height: 34px; padding: 0 11px;
     border-radius: 11px;
     background: var(--bg-2);
     border: 1px solid var(--ln);
@@ -675,11 +887,9 @@ HTML_PAGE = r"""<!DOCTYPE html>
     font-weight: 500;
     color: var(--tx-2);
     max-width: 44vw;
+    transition: background-color .28s ease, border-color .28s ease, color .28s ease;
   }
-  .pill b {
-    color: var(--tx); font-weight: 600;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
+  .pill b { color: var(--tx); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .led { width: 7px; height: 7px; border-radius: 50%; background: var(--tx-3); flex: 0 0 auto; }
   .led.live { background: var(--ac); animation: blink 1.3s ease-in-out infinite; }
   .led.ok { background: var(--ok); }
@@ -694,18 +904,22 @@ HTML_PAGE = r"""<!DOCTYPE html>
     border: 1px solid var(--ln);
     background: var(--bg-2);
     color: var(--tx-2);
-    transition: transform .14s cubic-bezier(.3,1.3,.5,1), color .15s ease,
-                border-color .15s ease, background .15s ease;
+    transition: transform .14s cubic-bezier(.3,1.3,.5,1), color .16s ease,
+                border-color .16s ease, background-color .28s ease;
   }
   .btn-i svg { width: 18px; height: 18px; }
   .btn-i:active { transform: scale(.9); }
   @media (hover: hover) {
-    .btn-i:hover { color: var(--tx); border-color: var(--ln-2); }
-    .btn-i.bad:hover { color: var(--err); border-color: var(--err); }
-    .btn-i.good:hover { color: var(--ac); border-color: var(--ac); }
+    .btn-i:hover { color: var(--tx); border-color: var(--ln-2); background: var(--bg-hover); }
+    .btn-i.bad:hover { color: var(--err); border-color: var(--err); background: var(--err-soft); }
+    .btn-i.good:hover { color: var(--ac); border-color: var(--ac); background: var(--ac-soft); }
   }
 
-  /* Desktop rail (tablet+) */
+  #themeBtn .i-sun { display: block; }
+  #themeBtn .i-moon { display: none; }
+  html[data-theme="light"] #themeBtn .i-sun { display: none; }
+  html[data-theme="light"] #themeBtn .i-moon { display: block; }
+
   .rail { display: none; }
   @media (min-width: 760px) {
     .rail {
@@ -715,6 +929,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       background: var(--bg-2);
       border: 1px solid var(--ln);
       flex: 0 0 auto;
+      transition: background-color .28s ease, border-color .28s ease;
     }
     .rail button {
       position: relative;
@@ -722,11 +937,11 @@ HTML_PAGE = r"""<!DOCTYPE html>
       display: grid; place-items: center;
       border: 0; border-radius: 11px;
       background: transparent; color: var(--tx-3);
-      transition: background .18s ease, color .18s ease;
+      transition: background-color .18s ease, color .18s ease;
     }
     .rail button svg { width: 18px; height: 18px; }
-    .rail button:hover { color: var(--tx-2); }
-    .rail button.on { background: var(--tx); color: var(--bg); }
+    .rail button:hover { color: var(--tx-2); background: var(--bg-hover); }
+    .rail button.on { background: var(--tx); color: var(--tx-inv); }
     .rail button .n {
       position: absolute; top: 2px; right: 4px;
       min-width: 15px; height: 15px; padding: 0 4px;
@@ -736,43 +951,34 @@ HTML_PAGE = r"""<!DOCTYPE html>
     }
   }
 
-  /* ===================================================================
-     WRAP / VIEW
-     =================================================================== */
   .wrap {
     flex: 1 1 auto;
-    width: 100%;
-    max-width: 1180px;
+    width: 100%; max-width: 1180px;
     margin: 0 auto;
     padding: var(--gut);
     padding-bottom: calc(96px + var(--sb));
     min-width: 0;
   }
-  @media (min-width: 760px) {
-    .wrap { padding-bottom: 36px; }
-  }
+  @media (min-width: 760px) { .wrap { padding-bottom: 36px; } }
 
   .view { display: none; }
   .view.on { display: block; animation: enter .26s cubic-bezier(.2,.8,.3,1); }
   @keyframes enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
-  /* ===================================================================
-     CARD + ROW
-     =================================================================== */
   .card {
     background: var(--bg-2);
     border: 1px solid var(--ln);
     border-radius: var(--r-card);
     overflow: hidden;
-    box-shadow: 0 10px 34px rgba(0,0,0,.22);
+    box-shadow: var(--shadow);
     width: 100%;
+    transition: background-color .28s ease, border-color .28s ease, box-shadow .28s ease;
   }
-  html[data-theme="light"] .card { box-shadow: 0 8px 26px rgba(16,24,40,.07); }
-
   .row {
     padding: clamp(13px, 3.6vw, 16px);
     border-bottom: 1px solid var(--ln);
     width: 100%;
+    transition: border-color .28s ease;
   }
   .row:last-child { border-bottom: 0; }
 
@@ -787,9 +993,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
     color: var(--tx-3);
   }
 
-  /* ===================================================================
-     TEXTAREA
-     =================================================================== */
   .ta-wrap { position: relative; width: 100%; }
   textarea {
     display: block;
@@ -801,17 +1004,18 @@ HTML_PAGE = r"""<!DOCTYPE html>
     border-radius: var(--r-in);
     border: 1px solid var(--ln);
     background: var(--bg-3);
-    font-size: 16px;            /* iOS'ta otomatik zoom'u engeller */
+    color: var(--tx);
+    font-size: 16px;
     line-height: 1.58;
     outline: none;
-    transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
+    transition: border-color .18s ease, box-shadow .18s ease, background-color .28s ease, color .28s ease;
   }
   @media (max-width: 380px) { textarea { font-size: 15px; } }
   textarea::placeholder { color: var(--tx-3); }
   textarea:focus {
     border-color: var(--ac);
     background: var(--bg-2);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ac) 18%, transparent);
+    box-shadow: 0 0 0 3px var(--ac-soft);
   }
   .ta-n {
     position: absolute; right: 12px; bottom: 8px;
@@ -821,9 +1025,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
     pointer-events: none;
   }
 
-  /* ===================================================================
-     SEGMENTED — 3 kolon ızgarada asla taşmaz
-     =================================================================== */
   .seg {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -832,10 +1033,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
     border-radius: var(--r-in);
     background: var(--bg-3);
     width: 100%;
+    transition: background-color .28s ease;
   }
   .seg button {
-    width: 100%;
-    min-width: 0;
+    width: 100%; min-width: 0;
     min-height: var(--tap);
     padding: 6px 4px;
     border: 0;
@@ -850,31 +1051,14 @@ HTML_PAGE = r"""<!DOCTYPE html>
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    transition: background .18s ease, color .18s ease, transform .12s ease, box-shadow .2s ease;
+    transition: background-color .2s ease, color .2s ease, transform .12s ease, box-shadow .2s ease;
   }
   .seg button:active { transform: scale(.96); }
-  .seg button.on {
-    background: var(--bg-2);
-    color: var(--tx);
-    box-shadow: 0 2px 12px rgba(0,0,0,.35);
-  }
-  html[data-theme="light"] .seg button.on { box-shadow: 0 2px 8px rgba(0,0,0,.09); }
-  @media (hover: hover) {
-    .seg button:hover:not(.on) { color: var(--tx); }
-  }
-  @media (max-width: 340px) {
-    .seg button { font-size: 11.5px; padding: 6px 2px; }
-  }
+  .seg button.on { background: var(--bg-2); color: var(--tx); box-shadow: var(--shadow); }
+  @media (hover: hover) { .seg button:hover:not(.on) { color: var(--tx); } }
+  @media (max-width: 340px) { .seg button { font-size: 11.5px; padding: 6px 2px; } }
 
-  /* ===================================================================
-     RANGE — mobilde taşma düzeltildi
-     =================================================================== */
-  .dur {
-    display: flex;
-    align-items: center;
-    gap: clamp(10px, 3vw, 15px);
-    width: 100%;
-  }
+  .dur { display: flex; align-items: center; gap: clamp(10px, 3vw, 15px); width: 100%; }
   .dur b {
     flex: 0 0 auto;
     min-width: clamp(44px, 12vw, 54px);
@@ -884,10 +1068,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
     font-variant-numeric: tabular-nums;
     line-height: 1;
     white-space: nowrap;
+    color: var(--tx);
   }
   .dur b i {
-    font-family: var(--mono);
-    font-style: normal;
+    font-family: var(--mono); font-style: normal;
     font-size: clamp(10px, 2.8vw, 12px);
     font-weight: 500;
     color: var(--tx-3);
@@ -896,8 +1080,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   input[type=range] {
     -webkit-appearance: none; appearance: none;
     flex: 1 1 auto;
-    width: 100%;
-    min-width: 0;
+    width: 100%; min-width: 0;
     height: 34px;
     background: transparent;
     outline: none;
@@ -906,7 +1089,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   }
   input[type=range]::-webkit-slider-runnable-track {
     height: 4px; border-radius: 99px;
-    background: linear-gradient(90deg, var(--ac) var(--p,30%), var(--ln-2) var(--p,30%));
+    background: linear-gradient(90deg, var(--ac) var(--p, 30%), var(--ln-2) var(--p, 30%));
   }
   input[type=range]::-webkit-slider-thumb {
     -webkit-appearance: none; appearance: none;
@@ -924,9 +1107,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
     border: 3px solid var(--ac);
   }
 
-  /* ===================================================================
-     DROPS
-     =================================================================== */
   .drops {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -940,22 +1120,17 @@ HTML_PAGE = r"""<!DOCTYPE html>
     border-radius: var(--r-in);
     border: 1.5px dashed var(--ln-2);
     background: var(--bg-3);
-    display: grid;
-    place-items: center;
+    display: grid; place-items: center;
     cursor: pointer;
-    transition: border-color .18s ease, background .18s ease, transform .12s ease;
+    transition: border-color .18s ease, background-color .28s ease, transform .12s ease;
   }
   .drop:active { transform: scale(.98); }
+  .drop.over { border-color: var(--ac); background: var(--ac-soft); }
   @media (hover: hover) {
-    .drop:hover, .drop.over {
-      border-color: var(--ac);
-      background: color-mix(in srgb, var(--ac) 7%, var(--bg-3));
-    }
+    .drop:hover { border-color: var(--ac); background: var(--ac-soft); }
+    .drop:hover .plus { color: var(--ac); border-color: var(--ac); background: var(--bg-2); }
   }
-  .drop.over {
-    border-color: var(--ac);
-    background: color-mix(in srgb, var(--ac) 7%, var(--bg-3));
-  }
+  .drop.over .plus { color: var(--ac); border-color: var(--ac); background: var(--bg-2); }
   .drop input { display: none; }
   .drop .plus {
     width: clamp(34px, 10vw, 38px);
@@ -965,21 +1140,16 @@ HTML_PAGE = r"""<!DOCTYPE html>
     background: var(--bg-2);
     color: var(--tx-3);
     border: 1px solid var(--ln);
-    transition: color .18s ease, border-color .18s ease;
+    transition: color .18s ease, border-color .18s ease, background-color .28s ease;
   }
-  .drop:hover .plus, .drop.over .plus { color: var(--ac); border-color: var(--ac); }
   .drop .plus svg { width: 18px; height: 18px; }
-  .drop img {
-    position: absolute; inset: 0;
-    width: 100%; height: 100%;
-    object-fit: cover;
-  }
+  .drop img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .drop .cap {
     position: absolute; left: 8px; bottom: 7px; z-index: 3;
     padding: 3px 7px;
     border-radius: 7px;
-    background: rgba(11,11,13,.78);
-    color: #fff;
+    background: var(--stage-ctl);
+    color: var(--stage-tx);
     font-family: var(--mono);
     font-size: clamp(8.5px, 2.4vw, 9.5px);
     letter-spacing: .05em;
@@ -993,35 +1163,19 @@ HTML_PAGE = r"""<!DOCTYPE html>
     border-radius: 50%;
     display: grid; place-items: center;
     border: 0;
-    background: rgba(11,11,13,.82);
-    color: #fff;
+    background: var(--stage-ctl);
+    color: var(--stage-tx);
     backdrop-filter: blur(8px);
   }
   .drop .x svg { width: 13px; height: 13px; }
 
-  /* ===================================================================
-     SWITCH ROW — dar ekranda yazı sıkışmaz
-     =================================================================== */
   .sw-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
+    display: flex; align-items: center; justify-content: space-between;
     gap: clamp(10px, 3vw, 14px);
     width: 100%;
   }
-  .sw-row .lb {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    color: var(--tx-2);
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-  .sw-row .lb > svg {
-    width: 19px; height: 19px;
-    color: var(--tx-3);
-    flex: 0 0 auto;
-  }
+  .sw-row .lb { display: flex; align-items: center; gap: 10px; color: var(--tx-2); flex: 1 1 auto; min-width: 0; }
+  .sw-row .lb > svg { width: 19px; height: 19px; color: var(--tx-3); flex: 0 0 auto; }
   .sw-row .lb > span { min-width: 0; }
   .sw-row .lb b {
     display: block;
@@ -1033,8 +1187,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .sw-row .lb small {
     display: block;
     font-size: clamp(10.5px, 2.9vw, 11px);
-    color: var(--tx-3);
-    font-weight: 400;
+    color: var(--tx-3); font-weight: 400;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .sw { position: relative; width: 50px; height: 30px; flex: 0 0 auto; }
@@ -1044,7 +1197,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     border-radius: 99px;
     background: var(--ln-2);
     cursor: pointer;
-    transition: background .22s ease;
+    transition: background-color .22s ease;
   }
   .sw i::after {
     content: "";
@@ -1052,15 +1205,12 @@ HTML_PAGE = r"""<!DOCTYPE html>
     width: 24px; height: 24px;
     border-radius: 50%;
     background: #fff;
-    box-shadow: 0 1px 4px rgba(0,0,0,.35);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .35);
     transition: transform .22s cubic-bezier(.3,1.35,.55,1);
   }
   .sw input:checked + i { background: linear-gradient(135deg, var(--ac), var(--ac-2)); }
   .sw input:checked + i::after { transform: translateX(20px); }
 
-  /* ===================================================================
-     CTA
-     =================================================================== */
   .cta {
     width: 100%;
     min-height: 58px;
@@ -1079,14 +1229,9 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .cta span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cta svg { width: 19px; height: 19px; flex: 0 0 auto; }
   .cta:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
-  @media (hover: hover) {
-    .cta:hover:not(:disabled) { transform: translateY(-2px); }
-  }
+  @media (hover: hover) { .cta:hover:not(:disabled) { transform: translateY(-2px); } }
   .cta:active:not(:disabled) { transform: scale(.98); }
 
-  /* ===================================================================
-     ANA IZGARA — mobil tek kolon, desktop 2 kolon
-     =================================================================== */
   .cols {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -1094,26 +1239,21 @@ HTML_PAGE = r"""<!DOCTYPE html>
     align-items: start;
     width: 100%;
   }
-  @media (min-width: 860px) {
-    .cols { grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); }
-  }
+  @media (min-width: 860px) { .cols { grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); } }
   .stack {
-    display: flex;
-    flex-direction: column;
+    display: flex; flex-direction: column;
     gap: clamp(12px, 3vw, 14px);
-    min-width: 0;
-    width: 100%;
+    min-width: 0; width: 100%;
   }
 
-  /* ===================================================================
-     SCREEN (video önizleme)
-     =================================================================== */
+  /* ---------- SCREEN (video alanı) ---------- */
   .screen {
     position: relative;
     overflow: hidden;
     border-radius: var(--r-card);
-    background: #050506;
-    border: 1px solid var(--ln);
+    background: var(--stage);
+    border: 1px solid var(--stage-ln);
+    box-shadow: var(--shadow);
     width: 100%;
     aspect-ratio: 16 / 10;
     display: grid;
@@ -1122,16 +1262,46 @@ HTML_PAGE = r"""<!DOCTYPE html>
   }
   @media (min-width: 860px) { .screen { aspect-ratio: 4 / 3; } }
 
+  .screen .stage-media {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: none;
+    z-index: 1;
+  }
+  .screen.has-media .stage-media { display: block; }
+  .screen.has-media .smsg#stageIdle { display: none; }
+
   .screen video {
-    position: absolute; inset: 0;
-    width: 100%; height: 100%;
+    width: 100%;
+    height: 100%;
     object-fit: contain;
     background: #000;
+    display: block;
   }
+
+  .screen .overlay {
+    position: absolute;
+    inset: 0;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: clamp(16px, 4vw, 22px);
+    background: linear-gradient(180deg, rgba(5,5,6,.35), rgba(5,5,6,.78));
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+    z-index: 3;
+    color: var(--stage-tx);
+  }
+  .screen.working .overlay { display: flex; }
+
   .ring {
     width: 44px; height: 44px; margin: 0 auto 14px;
     border-radius: 50%;
-    border: 3px solid rgba(255,255,255,.09);
+    border: 3px solid rgba(255,255,255,.10);
     border-top-color: var(--ac);
     animation: spin .8s linear infinite;
   }
@@ -1142,17 +1312,18 @@ HTML_PAGE = r"""<!DOCTYPE html>
     padding: clamp(16px, 4vw, 22px);
     max-width: 100%;
     width: 100%;
+    color: var(--stage-tx);
   }
   .smsg .h {
     font-size: clamp(14px, 3.9vw, 16px);
     font-weight: 700;
-    color: #fafafa;
+    color: var(--stage-tx);
     letter-spacing: -0.02em;
     padding: 0 4px;
   }
   .smsg .p {
     font-size: clamp(11.5px, 3.1vw, 12px);
-    color: rgba(250,250,250,.5);
+    color: var(--stage-tx2);
     margin-top: 4px;
     padding: 0 4px;
   }
@@ -1168,17 +1339,12 @@ HTML_PAGE = r"""<!DOCTYPE html>
   }
   .idle svg { width: 24px; height: 24px; }
 
-  /* ===================================================================
-     STEP TRACK
-     =================================================================== */
   .track { display: flex; gap: 6px; width: 100%; }
   .track i {
-    flex: 1 1 0;
-    min-width: 0;
-    height: 3px;
+    flex: 1 1 0; min-width: 0; height: 3px;
     border-radius: 99px;
     background: var(--ln);
-    transition: background .35s ease;
+    transition: background-color .35s ease;
   }
   .track i.ok { background: var(--ac); }
   .track i.on {
@@ -1186,61 +1352,44 @@ HTML_PAGE = r"""<!DOCTYPE html>
     animation: blink 1.1s ease-in-out infinite;
   }
 
-  /* ===================================================================
-     JOB KARTLARI
-     =================================================================== */
   .jlist {
-    display: flex;
-    flex-direction: column;
+    display: flex; flex-direction: column;
     gap: clamp(9px, 2.6vw, 10px);
     width: 100%;
   }
   .jcard {
-    display: flex;
-    align-items: center;
+    display: flex; align-items: center;
     gap: clamp(9px, 2.8vw, 11px);
     padding: clamp(11px, 3.2vw, 13px);
     border-radius: clamp(15px, 4vw, 18px);
     border: 1px solid var(--ln);
     background: var(--bg-2);
-    width: 100%;
-    min-width: 0;
-    transition: border-color .16s ease, background .16s ease, transform .12s ease;
+    width: 100%; min-width: 0;
+    transition: border-color .16s ease, background-color .28s ease, transform .12s ease;
   }
   .jcard:active { transform: scale(.99); }
-  .jcard.on {
-    border-color: var(--ac);
-    background: color-mix(in srgb, var(--ac) 7%, var(--bg-2));
-  }
+  .jcard.on { border-color: var(--ac); background: color-mix(in srgb, var(--ac) 8%, var(--bg-2)); }
   .jmain { flex: 1 1 auto; min-width: 0; }
-
   .jtagrow {
-    display: flex;
-    align-items: center;
-    gap: 5px;
+    display: flex; align-items: center; gap: 5px;
     margin-bottom: 5px;
-    flex-wrap: wrap;          /* mobilde alt satıra geçer, taşmaz */
-    min-width: 0;
+    flex-wrap: wrap; min-width: 0;
   }
   .jp {
     font-size: clamp(12.5px, 3.5vw, 13.5px);
     font-weight: 500;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     min-width: 0;
+    color: var(--tx);
   }
   .jm {
     font-family: var(--mono);
     font-size: clamp(10px, 2.8vw, 10.5px);
     color: var(--tx-3);
     margin-top: 4px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     min-width: 0;
   }
-
   .tg {
     font-family: var(--mono);
     font-size: clamp(9px, 2.5vw, 10px);
@@ -1249,15 +1398,13 @@ HTML_PAGE = r"""<!DOCTYPE html>
     border-radius: 6px;
     background: var(--bg-3);
     color: var(--tx-2);
-    white-space: nowrap;
-    flex: 0 0 auto;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: nowrap; flex: 0 0 auto;
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+    transition: background-color .28s ease, color .28s ease;
   }
-  .tg.running { background: color-mix(in srgb, var(--ac) 18%, transparent); color: var(--ac); }
-  .tg.completed { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
-  .tg.failed { background: color-mix(in srgb, var(--err) 18%, transparent); color: var(--err); }
+  .tg.running { background: var(--ac-soft); color: var(--ac); }
+  .tg.completed { background: var(--ok-soft); color: var(--ok); }
+  .tg.failed { background: var(--err-soft); color: var(--err); }
 
   .sq {
     width: 42px; height: 42px;
@@ -1267,21 +1414,20 @@ HTML_PAGE = r"""<!DOCTYPE html>
     border: 1px solid var(--ln);
     background: var(--bg-2);
     color: var(--tx-3);
-    transition: all .15s ease;
+    transition: color .16s ease, border-color .16s ease, background-color .28s ease;
   }
   .sq svg { width: 16px; height: 16px; }
-  .sq:hover, .sq:active { color: var(--tx); border-color: var(--ln-2); }
-  .sq.bad:hover, .sq.bad:active { color: var(--err); border-color: var(--err); }
-  .sq.good:hover, .sq.good:active { color: var(--ac); border-color: var(--ac); }
+  @media (hover: hover) {
+    .sq:hover { color: var(--tx); border-color: var(--ln-2); background: var(--bg-hover); }
+    .sq.bad:hover { color: var(--err); border-color: var(--err); background: var(--err-soft); }
+    .sq.good:hover { color: var(--ac); border-color: var(--ac); background: var(--ac-soft); }
+  }
+  .sq:active { transform: scale(.94); }
   .sq[disabled] { opacity: .35; cursor: not-allowed; }
 
-  /* ===================================================================
-     LOGLAR
-     =================================================================== */
   .logs {
     max-height: clamp(130px, 26vh, 172px);
-    overflow-y: auto;
-    overflow-x: hidden;
+    overflow-y: auto; overflow-x: hidden;
     padding: 11px 12px;
     border-radius: var(--r-in);
     border: 1px solid var(--ln);
@@ -1293,55 +1439,50 @@ HTML_PAGE = r"""<!DOCTYPE html>
     overflow-wrap: anywhere;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
+    transition: background-color .28s ease, border-color .28s ease, color .28s ease;
   }
   .logs .e { color: var(--err); }
+  .logs .ok { color: var(--ok); }
 
-  /* ===================================================================
-     GALERİ
-     =================================================================== */
+  /* ---------- GALERİ ---------- */
   .ggrid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: clamp(10px, 2.8vw, 12px);
     width: 100%;
   }
-  @media (min-width: 520px) {
-    .ggrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
-  @media (min-width: 980px) {
-    .ggrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  }
+  @media (min-width: 520px) { .ggrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (min-width: 980px) { .ggrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
   .gcard {
     background: var(--bg-2);
     border: 1px solid var(--ln);
     border-radius: var(--r-card);
     overflow: hidden;
-    width: 100%;
-    min-width: 0;
+    width: 100%; min-width: 0;
+    box-shadow: var(--shadow);
+    transition: background-color .28s ease, border-color .28s ease;
   }
-  .gvid {
-    display: block;
+  .gvid-wrap {
+    position: relative;
     width: 100%;
     aspect-ratio: 16 / 9;
-    background: #000;
+    background: var(--stage);
+  }
+  .gvid-wrap video {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
     object-fit: contain;
+    background: #000;
+    display: block;
   }
   .gbody {
     padding: clamp(11px, 3vw, 13px);
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+    display: flex; flex-direction: column; gap: 10px;
     min-width: 0;
   }
-  .gbody .sq {
-    width: 100%;
-    height: 42px;
-    border-radius: 12px;
-  }
+  .gbody .sq { width: 100%; height: 42px; border-radius: 12px; }
 
-  /* ===================================================================
-     EMPTY STATE
-     =================================================================== */
   .empty { text-align: center; padding: clamp(34px, 9vw, 46px) clamp(14px, 4vw, 18px); }
   .empty .ic {
     width: clamp(50px, 14vw, 58px);
@@ -1352,44 +1493,27 @@ HTML_PAGE = r"""<!DOCTYPE html>
     background: var(--bg-3);
     border: 1px solid var(--ln);
     color: var(--tx-3);
+    transition: background-color .28s ease, border-color .28s ease;
   }
   .empty .ic svg { width: 24px; height: 24px; }
-  .empty .h { font-size: clamp(14px, 3.9vw, 15px); font-weight: 700; letter-spacing: -0.01em; }
+  .empty .h { font-size: clamp(14px, 3.9vw, 15px); font-weight: 700; letter-spacing: -0.01em; color: var(--tx); }
   .empty .p { font-size: clamp(11.5px, 3.2vw, 12.5px); color: var(--tx-3); margin-top: 5px; }
 
-  /* ===================================================================
-     BÖLÜM BAŞLIKLARI
-     =================================================================== */
   .sec-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
+    display: flex; align-items: center; justify-content: space-between;
     gap: 12px;
     margin: 2px 2px 4px 2px;
     width: 100%;
   }
   .sec-head > div { min-width: 0; }
-  .sec-head .t {
-    font-size: clamp(17px, 5vw, 20px);
-    font-weight: 700;
-    letter-spacing: -0.025em;
-    line-height: 1.2;
-  }
-  .sec-head .s {
-    font-size: clamp(11px, 3vw, 12px);
-    color: var(--tx-3);
-    margin-top: 2px;
-  }
+  .sec-head .t { font-size: clamp(17px, 5vw, 20px); font-weight: 700; letter-spacing: -0.025em; line-height: 1.2; color: var(--tx); }
+  .sec-head .s { font-size: clamp(11px, 3vw, 12px); color: var(--tx-3); margin-top: 2px; }
 
-  /* ===================================================================
-     BOTTOM NAV (mobil)
-     =================================================================== */
   .nav {
     position: fixed;
     left: 0; right: 0; bottom: 0;
     z-index: 60;
-    display: flex;
-    gap: 4px;
+    display: flex; gap: 4px;
     padding: 5px 5px calc(5px + var(--sb));
     border-radius: 20px 20px 0 0;
     background: var(--bg-glass);
@@ -1397,36 +1521,25 @@ HTML_PAGE = r"""<!DOCTYPE html>
     border-bottom: 0;
     backdrop-filter: saturate(180%) blur(26px);
     -webkit-backdrop-filter: saturate(180%) blur(26px);
-    box-shadow: 0 -8px 30px rgba(0,0,0,.35);
+    box-shadow: 0 -8px 30px rgba(0, 0, 0, .30);
+    transition: background-color .28s ease, border-color .28s ease;
   }
   @media (min-width: 760px) { .nav { display: none; } }
   .nav button {
-    flex: 1 1 0;
-    min-width: 0;
+    flex: 1 1 0; min-width: 0;
     position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    height: 54px;
-    padding: 0 2px;
-    border: 0;
-    border-radius: 15px;
-    background: transparent;
-    color: var(--tx-3);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 3px;
+    height: 54px; padding: 0 2px;
+    border: 0; border-radius: 15px;
+    background: transparent; color: var(--tx-3);
     font-size: clamp(9.5px, 2.7vw, 11px);
     font-weight: 600;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    transition: background .18s ease, color .18s ease;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    transition: background-color .18s ease, color .18s ease;
   }
   .nav button svg { width: 20px; height: 20px; flex: 0 0 auto; }
-  .nav button.on {
-    background: color-mix(in srgb, var(--ac) 14%, transparent);
-    color: var(--ac);
-  }
+  .nav button.on { background: var(--ac-soft); color: var(--ac); }
   .nav button .n {
     position: absolute; top: 5px;
     left: calc(50% + 6px);
@@ -1437,13 +1550,9 @@ HTML_PAGE = r"""<!DOCTYPE html>
     text-align: center;
   }
 
-  /* ===================================================================
-     TOAST
-     =================================================================== */
   .toast {
     position: fixed;
-    left: 50%;
-    top: calc(var(--st) + 62px);
+    left: 50%; top: calc(var(--st) + 62px);
     z-index: 80;
     min-width: 140px;
     max-width: min(90vw, 360px);
@@ -1451,15 +1560,15 @@ HTML_PAGE = r"""<!DOCTYPE html>
     border-radius: 15px;
     background: var(--bg-2);
     border: 1px solid var(--ln-2);
-    box-shadow: 0 14px 40px rgba(0,0,0,.42);
+    box-shadow: var(--shadow-lg);
     font-size: clamp(12px, 3.3vw, 13px);
     font-weight: 500;
     text-align: center;
     color: var(--tx);
-    opacity: 0;
-    visibility: hidden;
+    opacity: 0; visibility: hidden;
     transform: translateX(-50%) translateY(-14px) scale(.96);
-    transition: opacity .24s ease, transform .26s cubic-bezier(.2,1.1,.4,1), visibility .24s;
+    transition: opacity .24s ease, transform .26s cubic-bezier(.2,1.1,.4,1), visibility .24s,
+                background-color .28s ease, border-color .28s ease, color .28s ease;
     pointer-events: none;
   }
   .toast.show { opacity: 1; visibility: visible; transform: translateX(-50%) translateY(0) scale(1); }
@@ -1468,22 +1577,13 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .toast .t { font-weight: 700; }
   .toast .s { font-size: 12px; font-weight: 400; color: var(--tx-2); margin-top: 2px; }
 
-  /* ===================================================================
-     MOBİL İNCE AYARLAR (< 760px)
-     =================================================================== */
   @media (max-width: 759px) {
     .cols { display: flex; flex-direction: column; gap: 12px; }
     .cols > .stack:first-child { order: 2; }
     .cols > .stack:last-child { order: 1; }
     .stack { gap: 12px; }
-    /* Ekran yüksekliği pencere bazlı: klavye açılınca da sığar */
     .screen { aspect-ratio: 16 / 10; height: auto; max-height: 44vh; }
-    .screen video { object-fit: contain; }
   }
-
-  /* ===================================================================
-     KÜÇÜK TELEFON (≤ 420px)
-     =================================================================== */
   @media (max-width: 420px) {
     .bar-in { padding: 8px 12px; gap: 7px; }
     .brand span { display: none; }
@@ -1495,10 +1595,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
     .drop { height: 108px; }
     .sq { width: 40px; height: 40px; }
   }
-
-  /* ===================================================================
-     ÇOK KÜÇÜK (≤ 340px) — iPhone SE / Galaxy Fold kapalı
-     =================================================================== */
   @media (max-width: 340px) {
     :root { --gut: 10px; }
     .bar-in { padding: 7px 10px; gap: 6px; }
@@ -1514,29 +1610,17 @@ HTML_PAGE = r"""<!DOCTYPE html>
     .jtagrow { gap: 4px; }
     .tg { font-size: 8.5px; padding: 2px 5px; }
   }
-
-  /* ===================================================================
-     YATAY TELEFON (landscape, yükseklik az)
-     =================================================================== */
   @media (max-width: 900px) and (orientation: landscape) and (max-height: 500px) {
     .screen { max-height: 68vh; }
     .wrap { padding-bottom: calc(84px + var(--sb)); }
     .nav button { height: 46px; }
     .nav button svg { width: 18px; height: 18px; }
   }
-
-  /* ===================================================================
-     BÜYÜK MASAÜSTÜ
-     =================================================================== */
   @media (min-width: 1300px) {
     .wrap { max-width: 1240px; }
     .bar-in { max-width: 1240px; }
     .cols { grid-template-columns: minmax(0, 1fr) 420px; gap: 24px; }
   }
-
-  /* ===================================================================
-     HAREKET AZALTMA
-     =================================================================== */
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
       animation-duration: .001ms !important;
@@ -1550,7 +1634,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <div class="app">
   <header class="bar">
     <div class="bar-in">
-      <img class="mark" src="/icon.svg" alt="Kling 3" />
+      <!-- Uygulama ikonu: sekme ikonuyla BİREBİR AYNI SVG -->
+      <img class="mark" src="{{ ICON_STD_DATA_URI }}" alt="Kling 3" width="34" height="34" />
       <div class="brand">
         <b>Kling 3</b>
         <span>Video Studio</span>
@@ -1570,15 +1655,15 @@ HTML_PAGE = r"""<!DOCTYPE html>
       <div class="bar-right">
         <div class="pill" id="statusPill"><span class="led" id="statusLed"></span><b id="statusText">Hazır</b></div>
         <button class="btn-i good" id="themeBtn" title="Tema" aria-label="Tema değiştir">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+          <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+          <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
         </button>
       </div>
     </div>
   </header>
 
   <main class="wrap">
-
-    <!-- ============ CREATE VIEW ============ -->
+    <!-- ============ CREATE ============ -->
     <section class="view on" id="view-create">
       <div class="cols">
         <div class="stack">
@@ -1654,7 +1739,15 @@ HTML_PAGE = r"""<!DOCTYPE html>
 
         <div class="stack">
           <div class="screen" id="screen">
-            <div class="smsg">
+            <div class="stage-media" id="stageMedia"></div>
+            <div class="overlay" id="stageOverlay">
+              <div class="ring"></div>
+              <div class="smsg">
+                <div class="h" id="overlayTitle">Çalışıyor</div>
+                <div class="p" id="overlaySub">Lütfen bekle...</div>
+              </div>
+            </div>
+            <div class="smsg" id="stageIdle">
               <div class="idle">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>
               </div>
@@ -1665,9 +1758,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 
           <div class="card">
             <div class="row">
-              <div class="track" id="track">
-                <i></i><i></i><i></i><i></i><i></i>
-              </div>
+              <div class="track" id="track"><i></i><i></i><i></i><i></i><i></i></div>
               <div class="jm" style="margin-top:10px" id="stepText">Bekliyor</div>
             </div>
             <div class="row">
@@ -1679,7 +1770,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       </div>
     </section>
 
-    <!-- ============ TASKS VIEW ============ -->
+    <!-- ============ TASKS ============ -->
     <section class="view" id="view-tasks">
       <div class="stack">
         <div class="sec-head">
@@ -1702,7 +1793,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       </div>
     </section>
 
-    <!-- ============ GALLERY VIEW ============ -->
+    <!-- ============ GALLERY ============ -->
     <section class="view" id="view-gallery">
       <div class="stack">
         <div class="sec-head">
@@ -1721,7 +1812,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
         </div>
       </div>
     </section>
-
   </main>
 
   <nav class="nav" id="nav">
@@ -1747,7 +1837,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
 
-/* ---------- STATE ---------- */
 const state = {
   view: 'create',
   res: '480P',
@@ -1757,37 +1846,46 @@ const state = {
   endFile: null,
   activeJob: null,
   jobs: [],
+  jobsById: new Map(),
   jobsSig: '',
+  renderedVideoUrl: null,
+  renderedJobId: null,
 };
 
 let pollTimer = null;
 let polling = false;
+let jobsTimer = null;
 let jobsLoading = false;
 let scrolling = false;
 let scrollStopT = null;
 
-/* ---------- YATAY TAŞMA KİLİDİ (güvenlik ağı) ---------- */
+/* ---------- YATAY TAŞMA KİLİDİ ---------- */
 function lockHorizontalOverflow() {
   const de = document.documentElement;
-  if (de.scrollWidth > de.clientWidth + 1) {
-    document.body.style.overflowX = 'hidden';
-  } else {
-    document.body.style.overflowX = '';
-  }
+  document.body.style.overflowX = de.scrollWidth > de.clientWidth + 1 ? 'hidden' : '';
 }
 window.addEventListener('resize', () => { lockHorizontalOverflow(); paintRange(durRange); }, { passive: true });
 window.addEventListener('orientationchange', () => setTimeout(lockHorizontalOverflow, 120));
 lockHorizontalOverflow();
 
 /* ---------- THEME ---------- */
+function applyTheme(next) {
+  document.documentElement.setAttribute('data-theme', next);
+  try { localStorage.setItem('k3t', next); } catch (e) {}
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', next === 'light' ? '#f2f3f7' : '#0e0e12');
+}
 $('#themeBtn').addEventListener('click', () => {
   const cur = document.documentElement.getAttribute('data-theme') || 'dark';
-  const nxt = cur === 'dark' ? 'light' : 'dark';
-  document.documentElement.setAttribute('data-theme', nxt);
-  try { localStorage.setItem('k3t', nxt); } catch (e) {}
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', nxt === 'light' ? '#f2f3f7' : '#0e0e12');
+  applyTheme(cur === 'dark' ? 'light' : 'dark');
 });
+try {
+  matchMedia('(prefers-color-scheme: light)').addEventListener('change', (ev) => {
+    let saved = null;
+    try { saved = localStorage.getItem('k3t'); } catch (e) {}
+    if (!saved) applyTheme(ev.matches ? 'light' : 'dark');
+  });
+} catch (e) {}
 
 /* ---------- TOAST ---------- */
 let toastT = null;
@@ -1804,7 +1902,7 @@ function toast(title, sub, kind) {
 window.addEventListener('scroll', () => {
   scrolling = true;
   clearTimeout(scrollStopT);
-  scrollStopT = setTimeout(() => { scrolling = false; }, 180);
+  scrollStopT = setTimeout(() => { scrolling = false; }, 220);
 }, { passive: true });
 
 /* ---------- NAV ---------- */
@@ -1814,6 +1912,7 @@ function setView(v) {
   $$('.view').forEach(x => x.classList.toggle('on', x.id === 'view-' + v));
   $$('#nav button, #rail button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   window.scrollTo({ top: 0, behavior: 'auto' });
+  if (v === 'gallery') syncGallery();
   if (v !== 'create') refreshJobs();
   lockHorizontalOverflow();
 }
@@ -1832,18 +1931,15 @@ function segInit(id, key) {
 segInit('#resSeg', 'res');
 segInit('#ratioSeg', 'ratio');
 
-/* ---------- PROMPT COUNTER ---------- */
-$('#prompt').addEventListener('input', (e) => {
-  $('#cnt').textContent = e.target.value.length;
-});
+/* ---------- PROMPT ---------- */
+$('#prompt').addEventListener('input', (e) => { $('#cnt').textContent = e.target.value.length; });
 
 /* ---------- DURATION ---------- */
 const durRange = $('#durRange');
 function paintRange(el) {
   if (!el) return;
   const min = +el.min, max = +el.max, val = +el.value;
-  const p = ((val - min) / (max - min)) * 100;
-  el.style.setProperty('--p', p + '%');
+  el.style.setProperty('--p', ((val - min) / (max - min)) * 100 + '%');
 }
 durRange.addEventListener('input', (e) => {
   state.duration = parseInt(e.target.value, 10);
@@ -1858,30 +1954,20 @@ function wireDrop(dropSel, inputSel, key) {
   const input = $(inputSel);
 
   const render = (file) => {
-    if (drop._blobUrl) {
-      URL.revokeObjectURL(drop._blobUrl);
-      drop._blobUrl = null;
-    }
+    if (drop._blobUrl) { URL.revokeObjectURL(drop._blobUrl); drop._blobUrl = null; }
     drop.querySelectorAll('img, .x').forEach(n => n.remove());
     if (!file) return;
     const url = URL.createObjectURL(file);
     drop._blobUrl = url;
     const img = document.createElement('img');
-    img.src = url;
-    img.alt = '';
+    img.src = url; img.alt = '';
     drop.appendChild(img);
-
     const x = document.createElement('button');
-    x.type = 'button';
-    x.className = 'x';
-    x.setAttribute('aria-label', 'Görseli kaldır');
+    x.type = 'button'; x.className = 'x'; x.setAttribute('aria-label', 'Görseli kaldır');
     x.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
     x.addEventListener('click', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      state[key] = null;
-      input.value = '';
-      render(null);
+      ev.preventDefault(); ev.stopPropagation();
+      state[key] = null; input.value = ''; render(null);
     });
     drop.appendChild(x);
   };
@@ -1889,10 +1975,8 @@ function wireDrop(dropSel, inputSel, key) {
   input.addEventListener('change', (e) => {
     const f = e.target.files && e.target.files[0];
     if (!f) return;
-    state[key] = f;
-    render(f);
+    state[key] = f; render(f);
   });
-
   ['dragenter', 'dragover'].forEach(ev =>
     drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); })
   );
@@ -1902,14 +1986,13 @@ function wireDrop(dropSel, inputSel, key) {
   drop.addEventListener('drop', (e) => {
     const f = e.dataTransfer.files && e.dataTransfer.files[0];
     if (!f || !f.type.startsWith('image/')) return;
-    state[key] = f;
-    render(f);
+    state[key] = f; render(f);
   });
 }
 wireDrop('#dropStart', '#startImg', 'startFile');
 wireDrop('#dropEnd', '#endImg', 'endFile');
 
-/* ---------- STEP TRACK ---------- */
+/* ---------- STEP TRACK + STATUS ---------- */
 const STEPS = ['auth', 'upload', 'submit', 'polling', 'download'];
 function paintTrack(step, status) {
   const idx = STEPS.indexOf(step);
@@ -1921,7 +2004,6 @@ function paintTrack(step, status) {
     else if (i === idx) el.classList.add('on');
   });
 }
-
 function paintStatus(status, label) {
   const led = $('#statusLed');
   const txt = $('#statusText');
@@ -1940,11 +2022,68 @@ function paintStatus(status, label) {
   }
 }
 
-/* ---------- ESCAPE ---------- */
 function esc(s) {
   return String(s).replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]));
+}
+
+/* ===================================================================
+   ANA SAHNE VİDEOSU — element bir kez yaratılır, src asla yeniden atanmaz
+   =================================================================== */
+let stageVideo = null;
+
+function ensureStageVideo() {
+  if (stageVideo && document.body.contains(stageVideo)) return stageVideo;
+  const holder = $('#stageMedia');
+  holder.innerHTML = '';
+  const v = document.createElement('video');
+  v.setAttribute('playsinline', '');
+  v.setAttribute('webkit-playsinline', '');
+  v.playsInline = true;
+  v.controls = true;
+  v.preload = 'metadata';
+  v.id = 'stageVideoEl';
+  holder.appendChild(v);
+  stageVideo = v;
+  return v;
+}
+
+function showStageVideo(url) {
+  if (!url) return;
+  const v = ensureStageVideo();
+  const absUrl = new URL(url, location.origin).href;
+
+  $('#screen').classList.add('has-media');
+  $('#screen').classList.remove('working');
+
+  if (v.dataset.curUrl === absUrl) return;   // aynı video → dokunma, oynatım devam eder
+  v.dataset.curUrl = absUrl;
+  v.src = absUrl;
+  try { v.load(); } catch (e) {}
+  state.renderedVideoUrl = absUrl;
+
+  const tryPlay = () => { const p = v.play(); if (p && p.catch) p.catch(() => {}); };
+  if (v.readyState >= 2) tryPlay();
+  else v.addEventListener('loadeddata', tryPlay, { once: true });
+}
+
+function clearStageVideo() {
+  const screen = $('#screen');
+  screen.classList.remove('has-media', 'working');
+  if (stageVideo) {
+    try { stageVideo.pause(); stageVideo.removeAttribute('src'); stageVideo.load(); } catch (e) {}
+    stageVideo.dataset.curUrl = '';
+  }
+  state.renderedVideoUrl = null;
+  $('#screenTitle').textContent = 'Hazır';
+  $('#screenSub').textContent = 'Prompt yaz ve oluştur';
+}
+
+function setWorking(title, sub) {
+  $('#screen').classList.add('working');
+  $('#overlayTitle').textContent = title || 'Çalışıyor';
+  $('#overlaySub').textContent = sub || 'Lütfen bekle...';
 }
 
 /* ---------- GENERATE ---------- */
@@ -1966,9 +2105,14 @@ genBtn.addEventListener('click', async () => {
     const res = await fetch('/api/generate', { method: 'POST', body: fd });
     if (!res.ok) throw new Error('Sunucu hatası: ' + res.status);
     const data = await res.json();
+
     state.activeJob = data.job_id;
+    state.renderedJobId = null;
+    clearStageVideo();
+    setWorking('Görev başlatıldı', 'Bağlanıyor...');
     setView('create');
     startPolling();
+    refreshJobs();
   } catch (err) {
     toast('Hata', err.message, 'bad');
   } finally {
@@ -1976,97 +2120,109 @@ genBtn.addEventListener('click', async () => {
   }
 });
 
-/* ---------- TEK ZİNCİRLİ POLLING ---------- */
+/* ---------- POLLING ---------- */
 function stopPolling() {
-  if (pollTimer) {
-    clearTimeout(pollTimer);
-    pollTimer = null;
-  }
+  if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
   polling = false;
 }
-
 function startPolling() {
   stopPolling();
   if (!state.activeJob) return;
   polling = true;
-  pollTick();
+  pollTimer = setTimeout(pollTick, 300);
 }
 
+let pollFails = 0;
 async function pollTick() {
+  pollTimer = null;
   if (!polling) return;
   const jobId = state.activeJob;
   if (!jobId) { stopPolling(); return; }
+  const isBg = (document.hidden || state.view !== 'create');
 
   try {
     const r = await fetch('/api/jobs/' + jobId, { cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const job = await r.json();
     if (job.error) { stopPolling(); return; }
+    pollFails = 0;
 
-    if (state.activeJob !== jobId) return;
-
-    paintTrack(job.step, job.status);
-    paintStatus(job.status, job.step_label);
-    $('#stepText').textContent = job.step_label || '';
-
-    const box = $('#logsBox');
-    box.innerHTML = (job.logs || [])
-      .map(l => `<div class="${l.includes('HATA') ? 'e' : ''}">${esc(l)}</div>`)
-      .join('');
-    box.scrollTop = box.scrollHeight;
-
-    if (job.status === 'completed' && job.local_videos && job.local_videos.length) {
-      showVideo(job.local_videos[0]);
-      $('#screenTitle').textContent = 'Tamamlandı';
-      $('#screenSub').textContent = (job.prompt || '').slice(0, 60);
-      toast('Video hazır', 'Süre: ' + job.elapsed + ' sn', 'ok');
+    if (job.status === 'completed') {
+      const videoUrl = (job.local_videos || [])[0];
+      if (videoUrl && state.view === 'create') {
+        showStageVideo(videoUrl);
+        state.renderedJobId = job.id;
+      }
+      paintTrack('done', 'completed');
+      paintStatus('completed');
+      $('#stepText').textContent = 'Tamamlandı';
+      if (!isBg) toast('Video hazır', 'Süre: ' + job.elapsed + ' sn', 'ok');
+      state.activeJob = null;
       stopPolling();
       refreshJobs();
       return;
     }
 
     if (job.status === 'failed') {
-      $('#screenTitle').textContent = 'Hata';
-      $('#screenSub').textContent = job.error || 'Bir hata oluştu';
-      toast('Hata', job.error || 'Oluşturma başarısız', 'bad');
+      $('#screen').classList.remove('working');
+      paintTrack('error', 'failed');
+      paintStatus('failed');
+      $('#stepText').textContent = job.error || 'Hata';
+      if (!isBg) toast('Hata', job.error || 'Oluşturma başarısız', 'bad');
+      state.activeJob = null;
       stopPolling();
       refreshJobs();
       return;
     }
 
-    if (polling) pollTimer = setTimeout(pollTick, 1500);
+    if (!isBg) {
+      paintTrack(job.step, job.status);
+      paintStatus(job.status, job.step_label);
+      $('#stepText').textContent = job.step_label || '';
+      setWorking(job.step_label || 'Çalışıyor', 'Lütfen bekle...');
+
+      const box = $('#logsBox');
+      const html = (job.logs || []).map(l => {
+        const cls = l.includes('HATA') ? 'e' : (l.includes('hazır') || l.includes('indirildi') ? 'ok' : '');
+        return `<div class="${cls}">${esc(l)}</div>`;
+      }).join('');
+      if (box.dataset.sig !== html) {
+        box.dataset.sig = html;
+        box.innerHTML = html;
+        box.scrollTop = box.scrollHeight;
+      }
+    }
+
+    if (polling && state.activeJob === jobId) {
+      pollTimer = setTimeout(pollTick, 2000);
+    }
   } catch (e) {
+    pollFails += 1;
+    if (pollFails > 25) { stopPolling(); toast('Bağlantı koptu', 'Yeniden dene', 'bad'); return; }
     if (polling) pollTimer = setTimeout(pollTick, 3000);
   }
 }
 
-function showVideo(url) {
-  const screen = $('#screen');
-  screen.innerHTML = '';
-  const v = document.createElement('video');
-  v.src = url;
-  v.controls = true;
-  v.playsInline = true;
-  v.setAttribute('playsinline', '');
-  v.setAttribute('webkit-playsinline', '');
-  v.autoplay = true;
-  v.preload = 'metadata';
-  screen.appendChild(v);
-}
-
-/* ---------- EKRAN KİLİDİ ---------- */
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
   } else if (state.activeJob && polling) {
     if (pollTimer) clearTimeout(pollTimer);
-    pollTimer = setTimeout(pollTick, 300);
+    pollTimer = setTimeout(pollTick, 250);
   }
 });
 
-/* ---------- JOBS LIST ---------- */
-function jobSignature(jobs) {
-  return jobs.map(j => [j.id, j.status, j.elapsed, (j.local_videos || []).length].join(':')).join('|');
+/* ===================================================================
+   GÖREV LİSTESİ — KEYED / RECONCILE GÜNCELLEMESİ
+   Her <div class="jcard"> job.id ile bir kez oluşur, sonra sadece
+   içindeki metin/sınıflar yamanır. innerHTML ile toplu yıkım YOK.
+   =================================================================== */
+const jobKey = (id) => 'jobcard-' + id;
+
+function jobsSignature(jobs) {
+  return jobs.map(j =>
+    [j.id, j.status, j.elapsed, (j.local_videos || []).length, j.step_label].join(':')
+  ).join('|');
 }
 
 async function refreshJobs() {
@@ -2077,16 +2233,18 @@ async function refreshJobs() {
     if (!r.ok) return;
     const d = await r.json();
     const list = d.jobs || [];
-    const sig = jobSignature(list);
     state.jobs = list;
+    state.jobsById = new Map(list.map(j => [j.id, j]));
+
+    const sig = jobsSignature(list);
     if (sig !== state.jobsSig) {
       state.jobsSig = sig;
-      renderJobs();
-      renderGallery();
+      syncJobList();
+      syncGallery();
     }
     paintBadges();
   } catch (e) {
-    // sessizce geç
+    // sessiz
   } finally {
     jobsLoading = false;
   }
@@ -2100,43 +2258,90 @@ function statusLabel(s) {
   return s;
 }
 
-function renderJobs() {
+function createJobCard(job) {
+  const el = document.createElement('div');
+  el.className = 'jcard';
+  el.dataset.id = job.id;
+  el.innerHTML = `
+    <div class="jmain" data-open="${esc(job.id)}">
+      <div class="jtagrow">
+        <span class="tg" data-f="status"></span>
+        <span class="tg" data-f="mode"></span>
+        <span class="tg" data-f="res"></span>
+        <span class="tg" data-f="dur"></span>
+      </div>
+      <div class="jp" data-f="prompt"></div>
+      <div class="jm" data-f="meta"></div>
+    </div>
+    <button class="sq bad" data-del="${esc(job.id)}" title="Kaldır" aria-label="Kaldır">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/></svg>
+    </button>`;
+  return el;
+}
+
+function patchJobCard(el, job) {
+  const q = (f) => el.querySelector('[data-f="' + f + '"]');
+  const active = state.activeJob === job.id;
+  el.classList.toggle('on', active);
+  el.dataset.id = job.id;
+
+  const st = q('status');
+  const tagCls = job.status === 'running' ? 'running'
+    : (job.status === 'completed' ? 'completed' : (job.status === 'failed' ? 'failed' : ''));
+  st.className = 'tg ' + tagCls;
+  st.textContent = statusLabel(job.status);
+
+  q('mode').textContent = job.mode_label || '';
+  q('res').textContent = job.resolution || '';
+  q('dur').textContent = job.duration + 'sn';
+  q('prompt').textContent = (job.prompt || '').slice(0, 80) || '(boş)';
+  q('meta').textContent = (job.task_id ? job.task_id : '—') + ' · ' + job.elapsed + 's';
+
+  const del = el.querySelector('[data-del]');
+  const canDel = !(job.status === 'running' || job.status === 'queued');
+  del.disabled = !canDel;
+  del.dataset.del = job.id;
+}
+
+function syncJobList() {
   const list = $('#jobList');
   const empty = $('#tasksEmpty');
-  const y = window.scrollY;
-
   $('#tasksMeta').textContent = state.jobs.length + ' görev';
+
   if (!state.jobs.length) {
     list.innerHTML = '';
-    empty.style.display = 'block';
+    empty.style.display = '';
     return;
   }
   empty.style.display = 'none';
-  list.innerHTML = state.jobs.map(j => {
-    const active = state.activeJob === j.id ? ' on' : '';
-    const canDel = !(j.status === 'running' || j.status === 'queued');
-    const tagCls = j.status === 'running' ? 'running'
-      : (j.status === 'completed' ? 'completed' : (j.status === 'failed' ? 'failed' : ''));
-    return `
-      <div class="jcard${active}" data-id="${esc(j.id)}">
-        <div class="jmain" data-open="${esc(j.id)}">
-          <div class="jtagrow">
-            <span class="tg ${tagCls}">${esc(statusLabel(j.status))}</span>
-            <span class="tg">${esc(j.mode_label || '')}</span>
-            <span class="tg">${esc(j.resolution || '')}</span>
-            <span class="tg">${j.duration}sn</span>
-          </div>
-          <div class="jp">${esc((j.prompt || '').slice(0, 80) || '(boş)')}</div>
-          <div class="jm">${j.task_id ? esc(j.task_id) : '—'} · ${j.elapsed}s</div>
-        </div>
-        <button class="sq bad" data-del="${esc(j.id)}" ${canDel ? '' : 'disabled'} title="Kaldır" aria-label="Kaldır">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/></svg>
-        </button>
-      </div>
-    `;
-  }).join('');
 
-  requestAnimationFrame(() => window.scrollTo(0, y));
+  // Mevcut kartları id ile eşle
+  const existing = new Map();
+  Array.from(list.children).forEach(ch => {
+    if (ch.dataset && ch.dataset.id) existing.set(ch.dataset.id, ch);
+  });
+
+  const desiredIds = state.jobs.map(j => j.id);
+  const desiredSet = new Set(desiredIds);
+
+  // Fazlalıkları kaldır
+  existing.forEach((node, id) => {
+    if (!desiredSet.has(id)) node.remove();
+  });
+
+  // Sıraya göre yamanmış kartları yerleştir
+  state.jobs.forEach((job, idx) => {
+    let el = existing.get(job.id);
+    if (!el) {
+      el = createJobCard(job);
+      existing.set(job.id, el);
+    } else {
+      patchJobCard(el, job);
+    }
+    if (!el._patched) { patchJobCard(el, job); el._patched = true; }
+    const cur = list.children[idx];
+    if (cur !== el) list.insertBefore(el, cur || null);
+  });
 }
 
 $('#jobList').addEventListener('click', async (e) => {
@@ -2149,12 +2354,9 @@ $('#jobList').addEventListener('click', async (e) => {
       const r = await fetch('/api/jobs/' + id, { method: 'DELETE' });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || 'Silinemedi');
-      if (state.activeJob === id) {
-        state.activeJob = null;
-        stopPolling();
-        $('#screen').innerHTML =
-          '<div class="smsg"><div class="h">Hazır</div><div class="p">Prompt yaz ve oluştur</div></div>';
-      }
+      if (state.activeJob === id) { state.activeJob = null; stopPolling(); }
+      if (state.renderedJobId === id) { state.renderedJobId = null; clearStageVideo(); }
+      removeGalleryCard(id);
       toast('Görev kaldırıldı', '', 'ok');
       state.jobsSig = '';
       await refreshJobs();
@@ -2168,10 +2370,28 @@ $('#jobList').addEventListener('click', async (e) => {
   const open = e.target.closest('[data-open]');
   if (open) {
     const id = open.dataset.open;
+    const job = state.jobsById.get(id);
     state.activeJob = id;
-    setView('create');
-    startPolling();
-    renderJobs();
+
+    if (job && job.status === 'completed' && (job.local_videos || []).length) {
+      showStageVideo(job.local_videos[0]);
+      state.renderedJobId = id;
+      setView('create');
+      stopPolling();
+      paintTrack('done', 'completed');
+      paintStatus('completed');
+      $('#stepText').textContent = 'Tamamlandı';
+    } else if (job && job.status === 'failed') {
+      setView('create');
+      stopPolling();
+      paintTrack('error', 'failed');
+      paintStatus('failed');
+      $('#stepText').textContent = job.error || 'Hata';
+    } else {
+      setView('create');
+      startPolling();
+    }
+    syncJobList();
   }
 });
 
@@ -2179,6 +2399,11 @@ $('#clearAll').addEventListener('click', async () => {
   try {
     const r = await fetch('/api/jobs', { method: 'DELETE' });
     if (!r.ok) throw new Error('Temizlenemedi');
+    const d = await r.json().catch(() => ({}));
+    const removed = d.deleted || [];
+    if (removed.includes(state.activeJob)) { state.activeJob = null; stopPolling(); }
+    if (removed.includes(state.renderedJobId)) { state.renderedJobId = null; clearStageVideo(); }
+    removed.forEach(id => removeGalleryCard(id));
     toast('Tümü temizlendi', '', 'ok');
     state.jobsSig = '';
     await refreshJobs();
@@ -2187,32 +2412,111 @@ $('#clearAll').addEventListener('click', async () => {
   }
 });
 
-/* ---------- GALLERY ---------- */
-function renderGallery() {
+/* ===================================================================
+   GALERİ — KEYED / RECONCILE GÜNCELLEMESİ
+   Kartlar job.id ile bir kez yaratılır; <video> elemanı korunur.
+   Böylece izlerken refresh, videoyu baştan başlatmaz.
+   =================================================================== */
+const galleryKey = (id) => 'gcard-' + id;
+
+function createGalleryCard(job) {
+  const el = document.createElement('div');
+  el.className = 'gcard';
+  el.dataset.id = job.id;
+
+  const wrapEl = document.createElement('div');
+  wrapEl.className = 'gvid-wrap';
+
+  const v = document.createElement('video');
+  v.setAttribute('controls', '');
+  v.setAttribute('playsinline', '');
+  v.setAttribute('webkit-playsinline', '');
+  v.playsInline = true;
+  v.preload = 'metadata';
+  v.setAttribute('data-src', job.local_videos[0]);
+  v.src = job.local_videos[0];
+
+  wrapEl.appendChild(v);
+
+  const body = document.createElement('div');
+  body.className = 'gbody';
+  body.innerHTML = `
+    <div class="jp" data-f="prompt"></div>
+    <div class="jm" data-f="meta"></div>
+    <button class="sq bad" data-del="${esc(job.id)}" aria-label="Kaldır">Kaldır</button>`;
+
+  el.appendChild(wrapEl);
+  el.appendChild(body);
+  return el;
+}
+
+function patchGalleryCard(el, job) {
+  const src = job.local_videos[0];
+  const v = el.querySelector('video');
+  if (v && v.getAttribute('data-src') !== src) {
+    v.setAttribute('data-src', src);
+    v.src = src;
+    try { v.load(); } catch (e) {}
+  }
+  el.querySelector('[data-f="prompt"]').textContent = (job.prompt || '').slice(0, 60);
+  el.querySelector('[data-f="meta"]').textContent =
+    (job.resolution || '') + ' · ' + job.duration + 'sn · ' + job.elapsed + 's';
+  const del = el.querySelector('[data-del]');
+  if (del) del.dataset.del = job.id;
+}
+
+function removeGalleryCard(id) {
+  const grid = $('#galleryGrid');
+  const node = grid.querySelector('.gcard[data-id="' + CSS.escape(id) + '"]');
+  if (node) node.remove();
+  if (!grid.children.length) $('#galleryEmpty').style.display = '';
+}
+
+function syncGallery() {
   const grid = $('#galleryGrid');
   const empty = $('#galleryEmpty');
-  const y = window.scrollY;
   const done = state.jobs.filter(j => j.status === 'completed' && (j.local_videos || []).length);
 
   $('#galleryMeta').textContent = done.length + ' video';
+
   if (!done.length) {
-    grid.innerHTML = '';
-    empty.style.display = 'block';
+    // Tamamlanmış video yoksa kartları kaldır (boş durumu göster)
+    Array.from(grid.children).forEach(ch => ch.remove());
+    empty.style.display = '';
     return;
   }
   empty.style.display = 'none';
-  grid.innerHTML = done.map(j => `
-    <div class="gcard">
-      <video class="gvid" src="${esc(j.local_videos[0])}" controls playsinline webkit-playsinline preload="metadata"></video>
-      <div class="gbody">
-        <div class="jp">${esc((j.prompt || '').slice(0, 60))}</div>
-        <div class="jm">${esc(j.resolution || '')} · ${j.duration}sn · ${j.elapsed}s</div>
-        <button class="sq bad" data-del="${esc(j.id)}" aria-label="Kaldır">Kaldır</button>
-      </div>
-    </div>
-  `).join('');
 
-  requestAnimationFrame(() => window.scrollTo(0, y));
+  // Galeri görünmüyorsa DOM kurma (boşuna <video> oluşturmayalım)
+  if (state.view !== 'gallery') {
+    // ancak mevcut kartların sırası/temizliği bozulmasın diye sadece var olandan fazlaları at
+    return;
+  }
+
+  const existing = new Map();
+  Array.from(grid.children).forEach(ch => {
+    if (ch.dataset && ch.dataset.id) existing.set(ch.dataset.id, ch);
+  });
+
+  const desiredIds = done.map(j => j.id);
+  const desiredSet = new Set(desiredIds);
+
+  existing.forEach((node, id) => {
+    if (!desiredSet.has(id)) node.remove();
+  });
+
+  done.forEach((job, idx) => {
+    let el = existing.get(job.id);
+    if (!el) {
+      el = createGalleryCard(job);
+      existing.set(job.id, el);
+    } else {
+      patchGalleryCard(el, job);
+    }
+    if (!el._patched) { patchGalleryCard(el, job); el._patched = true; }
+    const cur = grid.children[idx];
+    if (cur !== el) grid.insertBefore(el, cur || null);
+  });
 }
 
 $('#galleryGrid').addEventListener('click', async (e) => {
@@ -2223,6 +2527,8 @@ $('#galleryGrid').addEventListener('click', async (e) => {
     const r = await fetch('/api/jobs/' + id, { method: 'DELETE' });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || 'Silinemedi');
+    if (state.renderedJobId === id) { state.renderedJobId = null; clearStageVideo(); }
+    removeGalleryCard(id);
     toast('Video kaldırıldı', '', 'ok');
     state.jobsSig = '';
     await refreshJobs();
@@ -2237,21 +2543,32 @@ function paintBadges() {
   ['#badgeNav', '#badgeRail'].forEach(sel => {
     const el = $(sel);
     if (!el) return;
-    if (running > 0) {
-      el.hidden = false;
-      el.textContent = String(running);
-    } else {
-      el.hidden = true;
-    }
+    if (running > 0) { el.hidden = false; el.textContent = String(running); }
+    else { el.hidden = true; }
   });
+}
+
+/* ===================================================================
+   ANKET DÖNGÜSÜ — 3 saniyeye ZORLA refresh YOK
+   1) Aktif görev yokken daha seyrek (12 sn) ve sadece kullanıcı
+      ilgili sekmede + sayfa scroll etmiyorsa çekilir.
+   2) Video oynuyorsa hiç dokunulmaz (sync fonksiyonları zaten
+      elementleri koruyor ama yine de gereksiz isteği azaltıyoruz).
+   =================================================================== */
+function scheduleJobsRefresh(delay) {
+  clearTimeout(jobsTimer);
+  jobsTimer = setTimeout(async () => {
+    const shouldSkip = document.hidden || polling || scrolling ||
+      document.querySelector('video:not([paused])');
+    if (!shouldSkip) await refreshJobs();
+    scheduleJobsRefresh(12000);
+  }, delay);
 }
 
 /* ---------- INIT ---------- */
 $('#proxyToggle').checked = {{ 'true' if proxy_default else 'false' }};
 refreshJobs();
-setInterval(() => {
-  if (!document.hidden && !polling && !scrolling) refreshJobs();
-}, 6000);
+scheduleJobsRefresh(6000);
 </script>
 </body>
 </html>"""
