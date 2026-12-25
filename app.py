@@ -219,20 +219,21 @@ def run_generation_job(job_id, prompt, resolution, duration, ratio, use_proxy, s
 # ---------------------------------------------------------------------------
 APP_ICON_SVG = r"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
   <defs>
-    <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#18181b"/>
-      <stop offset="1" stop-color="#09090b"/>
+    <linearGradient id="k1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2b2b31"/>
+      <stop offset="1" stop-color="#0b0b0d"/>
     </linearGradient>
-    <linearGradient id="g2" x1="0" y1="1" x2="1" y2="0">
-      <stop offset="0" stop-color="#7c5cff"/>
-      <stop offset="1" stop-color="#22d3ee"/>
+    <linearGradient id="k2" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff7a59"/>
+      <stop offset="1" stop-color="#ffcc66"/>
     </linearGradient>
   </defs>
-  <rect width="256" height="256" rx="60" fill="url(#g1)"/>
-  <path d="M86 74v108" stroke="url(#g2)" stroke-width="22" stroke-linecap="round"/>
-  <path d="M110 128 168 78" stroke="url(#g2)" stroke-width="22" stroke-linecap="round"/>
-  <path d="M110 128 172 178" stroke="url(#g2)" stroke-width="22" stroke-linecap="round"/>
-  <circle cx="196" cy="58" r="11" fill="#22d3ee"/>
+  <rect width="256" height="256" rx="64" fill="url(#k1)"/>
+  <rect x="1.5" y="1.5" width="253" height="253" rx="62.5" fill="none"
+        stroke="#ffffff" stroke-opacity="0.08" stroke-width="3"/>
+  <path d="M84 70v116" stroke="url(#k2)" stroke-width="20" stroke-linecap="round"/>
+  <path d="M108 128 170 74" stroke="url(#k2)" stroke-width="20" stroke-linecap="round"/>
+  <path d="M108 128 174 182" stroke="url(#k2)" stroke-width="20" stroke-linecap="round"/>
 </svg>"""
 
 MANIFEST = {
@@ -241,8 +242,8 @@ MANIFEST = {
     "short_name": "K3",
     "start_url": "/",
     "display": "standalone",
-    "background_color": "#09090b",
-    "theme_color": "#09090b",
+    "background_color": "#0b0b0d",
+    "theme_color": "#0b0b0d",
     "icons": [
         {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"},
         {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
@@ -265,21 +266,18 @@ def render_icon_png(size=180):
         for y in range(s):
             t = y / s
             d.line([(0, y), (s, y)], fill=(
-                int(24 + (9 - 24) * t), int(24 + (9 - 24) * t), int(27 + (11 - 27) * t), 255
+                int(43 + (11 - 43) * t), int(43 + (11 - 43) * t), int(49 + (13 - 49) * t), 255
             ))
 
         mask = Image.new("L", (s, s), 0)
-        ImageDraw.Draw(mask).rounded_rectangle([0, 0, s - 1, s - 1], radius=int(s * 0.234), fill=255)
+        ImageDraw.Draw(mask).rounded_rectangle([0, 0, s - 1, s - 1], radius=int(s * 0.25), fill=255)
         img.putalpha(mask)
 
-        violet = (124, 92, 255, 255)
-        cyan = (34, 211, 238, 255)
-        w = int(s * 0.086)
-        d.line([(int(s * 0.336), int(s * 0.289)), (int(s * 0.336), int(s * 0.711))], fill=cyan, width=w)
-        d.line([(int(s * 0.43), int(s * 0.5)), (int(s * 0.656), int(s * 0.305))], fill=violet, width=w)
-        d.line([(int(s * 0.43), int(s * 0.5)), (int(s * 0.672), int(s * 0.695))], fill=violet, width=w)
-        r = int(s * 0.043)
-        d.ellipse([int(s * 0.766) - r, int(s * 0.227) - r, int(s * 0.766) + r, int(s * 0.227) + r], fill=cyan)
+        warm = (255, 140, 96, 255)
+        w = int(s * 0.078)
+        d.line([(int(s * 0.328), int(s * 0.273)), (int(s * 0.328), int(s * 0.727))], fill=warm, width=w)
+        d.line([(int(s * 0.422), int(s * 0.5)), (int(s * 0.664), int(s * 0.289))], fill=(255, 170, 110, 255), width=w)
+        d.line([(int(s * 0.422), int(s * 0.5)), (int(s * 0.68), int(s * 0.711))], fill=warm, width=w)
 
         out = img.resize((size, size), Image.LANCZOS)
         buf = BytesIO()
@@ -446,14 +444,14 @@ def serve_video(filename):
 
 
 # ---------------------------------------------------------------------------
-# ARAYÜZ v4 — sıfır metin, saf ikon arayüz, tam mobil
+# ARAYÜZ v5 — modern minimal, tam mobil, tek akış
 # ---------------------------------------------------------------------------
 HTML_PAGE = r"""<!DOCTYPE html>
 <html lang="tr" data-theme="dark">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#09090b" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#0b0b0d" />
 <title>Kling 3</title>
 
 <link rel="icon" type="image/svg+xml" href="/icon.svg" />
@@ -466,43 +464,42 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <meta name="apple-mobile-web-app-title" content="K3" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 
-<script>try{var t=localStorage.getItem('k3-theme');if(t)document.documentElement.setAttribute('data-theme',t);else if(matchMedia('(prefers-color-scheme:light)').matches)document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
+<script>try{var t=localStorage.getItem('k3t');if(t)document.documentElement.setAttribute('data-theme',t);else if(matchMedia('(prefers-color-scheme:light)').matches)document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
 
 <style>
   :root {
-    --bg: #09090b;
-    --surface: #121216;
-    --surface-2: #191920;
-    --line: #23232c;
-    --line-2: #32323e;
-    --ink: #fafafa;
-    --ink-2: #a7a7b4;
-    --ink-3: #64646f;
-    --a1: #7c5cff;
-    --a2: #22d3ee;
-    --ok: #34d399;
-    --err: #fb7185;
-    --r-lg: 24px;
-    --r-md: 16px;
-    --r-sm: 12px;
+    --bg: #0b0b0d;
+    --bg-2: #131316;
+    --bg-3: #1b1b20;
+    --ln: #232328;
+    --ln-2: #2f2f36;
+    --tx: #f4f4f5;
+    --tx-2: #9b9ba6;
+    --tx-3: #5c5c66;
+    --ac: #ff8a5b;
+    --ac-2: #ffc46b;
+    --ac-ink: #1a0f08;
+    --ok: #4ade80;
+    --err: #ff6b6b;
     --sb: env(safe-area-inset-bottom, 0px);
     --st: env(safe-area-inset-top, 0px);
-    --sans: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Segoe UI', Roboto, system-ui, sans-serif;
+    --sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', Roboto, system-ui, sans-serif;
     --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
   }
   html[data-theme="light"] {
-    --bg: #fafaf9;
-    --surface: #ffffff;
-    --surface-2: #f4f4f5;
-    --line: #e4e4e7;
-    --line-2: #d4d4d8;
-    --ink: #18181b;
-    --ink-2: #52525b;
-    --ink-3: #a1a1aa;
-    --a1: #6d4dff;
-    --a2: #0ea5e9;
-    --ok: #10b981;
-    --err: #e11d48;
+    --bg: #f7f7f8;
+    --bg-2: #ffffff;
+    --bg-3: #f0f0f3;
+    --ln: #e8e8ec;
+    --ln-2: #d8d8de;
+    --tx: #0b0b0d;
+    --tx-2: #5f5f6b;
+    --tx-3: #a8a8b3;
+    --ac: #f4692f;
+    --ac-2: #f7a53d;
+    --ac-ink: #ffffff;
+    --ok: #12a150;
+    --err: #e5484d;
   }
 
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -511,7 +508,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   body {
     min-height: 100dvh;
     background: var(--bg);
-    color: var(--ink);
+    color: var(--tx);
     font-family: var(--sans);
     font-size: 15px;
     line-height: 1.45;
@@ -521,464 +518,437 @@ HTML_PAGE = r"""<!DOCTYPE html>
   button, input, textarea { font: inherit; color: inherit; }
   button { touch-action: manipulation; }
   a { color: inherit; text-decoration: none; }
-  ::selection { background: var(--a1); color: #fff; }
+  ::selection { background: var(--ac); color: var(--ac-ink); }
   ::-webkit-scrollbar { width: 0; height: 0; }
+  svg { display: block; }
 
   /* ===== SHELL ===== */
   .app { min-height: 100dvh; display: flex; flex-direction: column; }
 
-  .topbar {
+  .bar {
     position: sticky; top: 0; z-index: 40;
     padding-top: var(--st);
-    background: color-mix(in srgb, var(--bg) 78%, transparent);
-    backdrop-filter: saturate(180%) blur(20px);
-    -webkit-backdrop-filter: saturate(180%) blur(20px);
-    transition: border-color .2s ease;
+    background: color-mix(in srgb, var(--bg) 80%, transparent);
+    backdrop-filter: saturate(180%) blur(24px);
+    -webkit-backdrop-filter: saturate(180%) blur(24px);
     border-bottom: 1px solid transparent;
+    transition: border-color .25s ease;
   }
-  .topbar.solid { border-color: var(--line); }
-  .topbar-in {
-    max-width: 1100px; margin: 0 auto;
+  .bar.solid { border-color: var(--ln); }
+  .bar-in {
+    max-width: 1080px; margin: 0 auto;
     display: flex; align-items: center; gap: 8px;
-    padding: 10px 14px;
+    padding: 9px 14px;
   }
-  .mark { width: 34px; height: 34px; border-radius: 11px; flex: 0 0 auto; display: block; }
+  .mark { width: 32px; height: 32px; border-radius: 10px; flex: 0 0 auto; }
 
-  .spacer { margin-left: auto; }
+  .gap { margin-left: auto; }
 
-  .tstat {
+  .pill {
     display: inline-flex; align-items: center; gap: 6px;
     height: 36px; padding: 0 12px;
-    border-radius: 12px;
-    background: var(--surface);
-    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--bg-2);
+    border: 1px solid var(--ln);
     font-family: var(--mono); font-size: 12px; font-weight: 500;
-    color: var(--ink-2);
+    color: var(--tx-2);
     white-space: nowrap;
   }
-  .tstat b { color: var(--ink); font-weight: 600; }
-  .tstat .led { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); flex: 0 0 auto; }
-  .tstat .led.live { background: var(--a2); animation: pulse 1.3s ease-in-out infinite; }
-  .tstat .led.ok { background: var(--ok); }
-  @keyframes pulse { 50% { opacity: .25; } }
+  .pill b { color: var(--tx); font-weight: 600; }
+  .led { width: 6px; height: 6px; border-radius: 50%; background: var(--tx-3); flex: 0 0 auto; }
+  .led.live { background: var(--ac); animation: blink 1.3s ease-in-out infinite; }
+  .led.ok { background: var(--ok); }
+  @keyframes blink { 50% { opacity: .25; } }
 
-  .ibtn {
+  .btn-i {
     width: 42px; height: 42px; flex: 0 0 auto;
     display: grid; place-items: center;
     border-radius: 13px;
-    border: 1px solid var(--line);
-    background: var(--surface);
-    color: var(--ink-2);
+    border: 1px solid var(--ln);
+    background: var(--bg-2);
+    color: var(--tx-2);
     cursor: pointer;
-    transition: transform .14s ease, color .15s ease, border-color .15s ease, background .15s ease;
+    transition: transform .14s cubic-bezier(.3,1.3,.5,1), color .15s ease, border-color .15s ease, background .15s ease;
   }
-  .ibtn svg { width: 19px; height: 19px; }
-  .ibtn:active { transform: scale(.92); }
-  .ibtn:hover { color: var(--ink); border-color: var(--line-2); }
-  .ibtn.hot { color: var(--err); }
-  .ibtn.hot:hover { border-color: var(--err); }
-  .ibtn.on { color: var(--a2); border-color: var(--a2); }
+  .btn-i svg { width: 19px; height: 19px; }
+  .btn-i:active { transform: scale(.9); }
+  .btn-i:hover { color: var(--tx); border-color: var(--ln-2); }
+  .btn-i.bad:hover { color: var(--err); border-color: var(--err); }
+  .btn-i.good:hover { color: var(--ac); border-color: var(--ac); }
 
-  /* desktop tab bar */
-  .railbar { display: none; }
-  @media (min-width: 820px) {
-    .railbar {
-      display: flex; gap: 4px;
-      padding: 4px; margin-left: 10px;
+  /* desktop nav: icon-only pill strip */
+  .rail { display: none; }
+  @media (min-width: 760px) {
+    .rail {
+      display: flex; align-items: center; gap: 4px;
+      margin-left: 12px; padding: 4px;
       border-radius: 15px;
-      background: var(--surface);
-      border: 1px solid var(--line);
+      background: var(--bg-2);
+      border: 1px solid var(--ln);
     }
-    .railbtn {
-      display: inline-flex; align-items: center; gap: 8px;
-      height: 36px; padding: 0 14px;
+    .rail button {
+      position: relative;
+      width: 46px; height: 38px;
+      display: grid; place-items: center;
       border: 0; border-radius: 11px;
-      background: transparent; color: var(--ink-2);
-      font-size: 13px; font-weight: 500;
-      cursor: pointer; white-space: nowrap;
+      background: transparent; color: var(--tx-3);
+      cursor: pointer;
       transition: background .18s ease, color .18s ease;
     }
-    .railbtn svg { width: 16px; height: 16px; }
-    .railbtn.on { background: var(--ink); color: var(--bg); }
-    html[data-theme="light"] .railbtn.on { background: var(--ink); color: #fff; }
+    .rail button svg { width: 18px; height: 18px; }
+    .rail button:hover { color: var(--tx-2); }
+    .rail button.on { background: var(--tx); color: var(--bg); }
+    .rail button .n {
+      position: absolute; top: 3px; right: 5px;
+      min-width: 15px; height: 15px; padding: 0 4px;
+      border-radius: 99px;
+      background: var(--ac); color: var(--ac-ink);
+      font: 700 9px/15px var(--mono); text-align: center;
+    }
   }
 
-  .stage-area {
+  .wrap {
     flex: 1; width: 100%;
-    max-width: 1100px; margin: 0 auto;
-    padding: 12px 14px 22px;
-    padding-bottom: calc(22px + var(--dock-h, 0px) + var(--sb));
+    max-width: 1080px; margin: 0 auto;
+    padding: 12px 14px 20px;
+    padding-bottom: calc(20px + 74px + var(--sb));
   }
-  @media (min-width: 820px) { .stage-area { padding-bottom: 34px; } }
+  @media (min-width: 760px) { .wrap { padding-bottom: 34px; } }
 
-  .pane { display: none; }
-  .pane.on { display: block; animation: fade .22s cubic-bezier(.2,.8,.3,1); }
-  @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .view { display: none; }
+  .view.on { display: block; animation: enter .24s cubic-bezier(.2,.8,.3,1); }
+  @keyframes enter { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: none; } }
 
-  /* ===== SURFACES ===== */
-  .sheet {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--r-lg);
+  /* ===== PANELS ===== */
+  .panel {
+    background: var(--bg-2);
+    border: 1px solid var(--ln);
+    border-radius: 22px;
     overflow: hidden;
   }
-  .block { padding: 14px; border-bottom: 1px solid var(--line); }
-  .block:last-child { border-bottom: 0; }
+  .row { padding: 13px 14px; border-bottom: 1px solid var(--ln); }
+  .row:last-child { border-bottom: 0; }
 
   /* ===== TEXTAREA ===== */
-  .prompt-wrap { position: relative; }
+  .ta-wrap { position: relative; }
   textarea {
-    width: 100%;
-    min-height: 116px; max-height: 38vh;
+    display: block; width: 100%;
+    min-height: 120px; max-height: 40vh;
     resize: none;
-    padding: 15px 15px 28px;
-    border-radius: var(--r-md);
-    border: 1px solid var(--line);
-    background: var(--surface-2);
+    padding: 15px 15px 30px;
+    border-radius: 16px;
+    border: 1px solid var(--ln);
+    background: var(--bg-3);
     font-size: 15px; line-height: 1.55;
     outline: none;
-    transition: border-color .18s, box-shadow .18s, background .18s;
+    transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
   }
-  textarea::placeholder { color: var(--ink-3); }
+  textarea::placeholder { color: var(--tx-3); }
   textarea:focus {
-    border-color: var(--a1);
-    background: var(--surface);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--a1) 20%, transparent);
+    border-color: var(--ac);
+    background: var(--bg-2);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ac) 18%, transparent);
   }
-  .tnum {
-    position: absolute; right: 12px; bottom: 8px;
-    font-family: var(--mono); font-size: 10.5px; color: var(--ink-3);
-    pointer-events: none;
-  }
+  .ta-n { position: absolute; right: 13px; bottom: 9px; font-family: var(--mono); font-size: 10.5px; color: var(--tx-3); pointer-events: none; }
 
-  /* ===== SEGMENTED PILLS ===== */
-  .pills {
-    display: flex; gap: 4px; padding: 4px;
-    border-radius: 15px;
-    background: var(--surface-2);
+  /* ===== SEGMENTED ===== */
+  .seg {
+    display: flex; gap: 3px;
+    padding: 4px;
+    border-radius: 16px;
+    background: var(--bg-3);
   }
-  .pills.wrap { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .pills button {
+  .seg.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .seg button {
     flex: 1; min-width: 0;
-    height: 42px; padding: 0 6px;
-    border: 0; border-radius: 11px;
-    background: transparent; color: var(--ink-2);
+    height: 44px; padding: 0 6px;
+    border: 0; border-radius: 12px;
+    background: transparent; color: var(--tx-2);
     font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em;
     cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    transition: background .18s ease, color .18s ease, transform .12s ease, box-shadow .18s ease;
+    transition: background .18s ease, color .18s ease, transform .12s ease, box-shadow .2s ease;
   }
-  .pills button:active { transform: scale(.96); }
-  .pills button.on {
-    background: var(--surface);
-    color: var(--ink);
-    box-shadow: 0 2px 10px rgba(0,0,0,.28);
-  }
-  html[data-theme="light"] .pills button.on { box-shadow: 0 2px 8px rgba(0,0,0,.10); }
-  .pills button.on.hi {
-    background: linear-gradient(135deg, var(--a1), var(--a2));
-    color: #fff;
-  }
+  .seg button:active { transform: scale(.96); }
+  .seg button.on { background: var(--bg-2); color: var(--tx); box-shadow: 0 2px 10px rgba(0,0,0,.35); }
+  html[data-theme="light"] .seg button.on { box-shadow: 0 2px 8px rgba(0,0,0,.09); }
 
-  /* ===== DURATION ===== */
+  /* ===== RANGE ===== */
   .dur { display: flex; align-items: center; gap: 14px; }
-  .dur-val {
-    min-width: 54px;
-    font-size: 32px; font-weight: 700; letter-spacing: -0.04em;
+  .dur b {
+    min-width: 50px;
+    font-size: 33px; font-weight: 700; letter-spacing: -0.045em;
     font-variant-numeric: tabular-nums; line-height: 1;
-    background: linear-gradient(135deg, var(--a1), var(--a2));
-    -webkit-background-clip: text; background-clip: text;
-    -webkit-text-fill-color: transparent;
   }
+  .dur b i { font-family: var(--mono); font-style: normal; font-size: 12px; font-weight: 500; color: var(--tx-3); }
   input[type=range] {
     -webkit-appearance: none; appearance: none;
     flex: 1; min-width: 0; height: 30px; background: transparent; outline: none;
   }
   input[type=range]::-webkit-slider-runnable-track {
-    height: 5px; border-radius: 99px;
-    background: linear-gradient(90deg, var(--a1) var(--pct,30%), var(--a2) var(--pct,30%));
-    opacity: .45;
+    height: 4px; border-radius: 99px;
+    background: linear-gradient(90deg, var(--ac) var(--p,30%), var(--ln-2) var(--p,30%));
   }
   input[type=range]::-webkit-slider-thumb {
     -webkit-appearance: none; appearance: none;
     width: 24px; height: 24px; margin-top: -10px;
     border-radius: 50%;
-    background: linear-gradient(135deg, var(--a1), var(--a2));
-    border: 3px solid var(--surface);
-    box-shadow: 0 3px 14px color-mix(in srgb, var(--a1) 55%, transparent);
+    background: var(--bg-2);
+    border: 3px solid var(--ac);
+    box-shadow: 0 3px 12px color-mix(in srgb, var(--ac) 45%, transparent);
     cursor: pointer;
   }
-  input[type=range]::-moz-range-track { height: 5px; border-radius: 99px; background: var(--line-2); }
-  input[type=range]::-moz-range-progress { height: 5px; border-radius: 99px; background: var(--a1); }
+  input[type=range]::-moz-range-track { height: 4px; border-radius: 99px; background: var(--ln-2); }
+  input[type=range]::-moz-range-progress { height: 4px; border-radius: 99px; background: var(--ac); }
   input[type=range]::-moz-range-thumb {
-    width: 24px; height: 24px; border-radius: 50%;
-    background: var(--a1); border: 3px solid var(--surface); cursor: pointer;
+    width: 24px; height: 24px; border-radius: 50%; background: var(--bg-2);
+    border: 3px solid var(--ac); cursor: pointer;
   }
 
-  /* ===== FRAME UPLOAD ===== */
-  .frames { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  /* ===== DROPS ===== */
+  .drops { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .drop {
     position: relative; overflow: hidden;
-    min-height: 110px;
-    border-radius: var(--r-md);
-    border: 1.5px dashed var(--line-2);
-    background: var(--surface-2);
+    height: 112px;
+    border-radius: 16px;
+    border: 1.5px dashed var(--ln-2);
+    background: var(--bg-3);
     display: grid; place-items: center;
     cursor: pointer;
-    transition: border-color .18s, background .18s, transform .12s;
+    transition: border-color .18s ease, background .18s ease, transform .12s ease;
   }
   .drop:active { transform: scale(.98); }
-  .drop:hover, .drop.over { border-color: var(--a2); background: color-mix(in srgb, var(--a2) 8%, var(--surface-2)); }
+  .drop:hover, .drop.over { border-color: var(--ac); background: color-mix(in srgb, var(--ac) 7%, var(--bg-3)); }
   .drop input { display: none; }
   .drop .plus {
-    width: 34px; height: 34px; border-radius: 11px;
+    width: 36px; height: 36px; border-radius: 12px;
     display: grid; place-items: center;
-    background: var(--surface); color: var(--a2);
-    border: 1px solid var(--line);
+    background: var(--bg-2); color: var(--tx-3); border: 1px solid var(--ln);
+    transition: color .18s ease, border-color .18s ease;
   }
-  .drop .plus svg { width: 17px; height: 17px; }
-  .drop img.pv { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .pv-x {
-    position: absolute; top: 6px; right: 6px; z-index: 3;
+  .drop:hover .plus, .drop.over .plus { color: var(--ac); border-color: var(--ac); }
+  .drop .plus svg { width: 18px; height: 18px; }
+  .drop img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .drop .x {
+    position: absolute; top: 7px; right: 7px; z-index: 3;
     width: 26px; height: 26px; border-radius: 50%;
     display: grid; place-items: center;
     border: 0; cursor: pointer;
-    background: rgba(9,9,11,.82); color: #fff;
-    font-size: 13px; line-height: 1;
-    backdrop-filter: blur(6px);
+    background: rgba(11,11,13,.8); color: #fff;
+    backdrop-filter: blur(8px);
   }
+  .drop .x svg { width: 13px; height: 13px; }
 
-  /* ===== SWITCH ===== */
-  .rrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .rrow .ric { display: inline-flex; align-items: center; gap: 9px; color: var(--ink-2); font-size: 13.5px; font-weight: 600; }
-  .rrow .ric svg { width: 18px; height: 18px; color: var(--ink-3); }
+  /* ===== SWITCH ROW ===== */
+  .sw-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .sw-row .lb { display: inline-flex; align-items: center; gap: 10px; color: var(--tx-2); }
+  .sw-row .lb svg { width: 19px; height: 19px; color: var(--tx-3); }
+  .sw-row .lb b { font-size: 13.5px; font-weight: 600; }
   .sw { position: relative; width: 50px; height: 30px; flex: 0 0 auto; }
   .sw input { opacity: 0; width: 0; height: 0; position: absolute; }
-  .sw i {
-    position: absolute; inset: 0; border-radius: 99px;
-    background: var(--line-2); cursor: pointer;
-    transition: background .22s ease;
-  }
+  .sw i { position: absolute; inset: 0; border-radius: 99px; background: var(--ln-2); cursor: pointer; transition: background .22s ease; }
   .sw i::after {
     content: ""; position: absolute; top: 3px; left: 3px;
     width: 24px; height: 24px; border-radius: 50%;
     background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35);
     transition: transform .22s cubic-bezier(.3,1.35,.55,1);
   }
-  .sw input:checked + i { background: linear-gradient(135deg, var(--a1), var(--a2)); }
+  .sw input:checked + i { background: linear-gradient(135deg, var(--ac), var(--ac-2)); }
   .sw input:checked + i::after { transform: translateX(20px); }
 
   /* ===== CTA ===== */
   .cta {
-    width: 100%; min-height: 58px;
+    width: 100%; height: 60px;
     display: flex; align-items: center; justify-content: center; gap: 10px;
-    padding: 0 20px;
-    border: 0; border-radius: 18px;
-    background: linear-gradient(135deg, var(--a1), var(--a2));
-    color: #fff;
+    border: 0; border-radius: 19px;
+    background: linear-gradient(135deg, var(--ac), var(--ac-2));
+    color: var(--ac-ink);
     font-size: 16px; font-weight: 700; letter-spacing: -0.01em;
     cursor: pointer;
-    box-shadow: 0 10px 32px color-mix(in srgb, var(--a1) 40%, transparent);
-    transition: transform .15s ease, box-shadow .2s ease, opacity .2s ease;
+    box-shadow: 0 10px 30px color-mix(in srgb, var(--ac) 36%, transparent);
+    transition: transform .15s cubic-bezier(.3,1.2,.5,1), box-shadow .2s ease, opacity .2s ease;
   }
-  .cta:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 16px 42px color-mix(in srgb, var(--a1) 50%, transparent); }
-  .cta:active:not(:disabled) { transform: scale(.982); }
-  .cta:disabled { opacity: .5; cursor: not-allowed; }
+  .cta:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 15px 40px color-mix(in srgb, var(--ac) 46%, transparent); }
+  .cta:active:not(:disabled) { transform: scale(.98); }
+  .cta:disabled { opacity: .45; cursor: not-allowed; }
   .cta svg { width: 19px; height: 19px; }
-  .cta .c { font-family: var(--mono); font-size: 12px; font-weight: 500; opacity: .92; }
+  .cta .c { font-family: var(--mono); font-size: 12px; font-weight: 600; opacity: .8; }
 
-  /* ===== GRID ===== */
-  .grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  @media (min-width: 820px) { .grid { grid-template-columns: minmax(0, 1fr) 380px; gap: 18px; align-items: start; } }
-  .col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  /* ===== LAYOUT ===== */
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+  @media (min-width: 760px) { .cols { grid-template-columns: minmax(0, 1fr) 372px; gap: 18px; } }
+  .stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 
   /* ===== SCREEN ===== */
   .screen {
     position: relative; overflow: hidden;
-    border-radius: var(--r-lg);
-    background: #050507;
-    border: 1px solid var(--line);
+    border-radius: 22px;
+    background: #050506;
+    border: 1px solid var(--ln);
     aspect-ratio: 16 / 10;
     display: grid; place-items: center;
   }
-  @media (min-width: 820px) { .screen { aspect-ratio: 4 / 3; } }
+  @media (min-width: 760px) { .screen { aspect-ratio: 4 / 3; } }
   .screen video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
   .ring {
-    width: 46px; height: 46px; margin: 0 auto 14px;
+    width: 44px; height: 44px; margin: 0 auto 15px;
     border-radius: 50%;
-    border: 3px solid color-mix(in srgb, var(--ink) 10%, transparent);
-    border-top-color: var(--a2);
-    border-right-color: var(--a1);
-    animation: spin .85s linear infinite;
+    border: 3px solid rgba(255,255,255,.09);
+    border-top-color: var(--ac);
+    animation: spin .8s linear infinite;
   }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .scr-msg { text-align: center; padding: 22px; max-width: 320px; }
-  .scr-msg .h { font-size: 16px; font-weight: 700; color: #fafafa; letter-spacing: -0.02em; }
-  .scr-msg .p { font-size: 12px; color: rgba(250,250,250,.55); margin-top: 4px; overflow-wrap: anywhere; }
-  .scr-idle {
-    width: 58px; height: 58px; margin: 0 auto;
-    border-radius: 19px; display: grid; place-items: center;
-    background: color-mix(in srgb, var(--a1) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--a1) 30%, transparent);
-    color: var(--a2);
+  .smsg { text-align: center; padding: 22px; max-width: 320px; }
+  .smsg .h { font-size: 16px; font-weight: 700; color: #fafafa; letter-spacing: -0.02em; }
+  .smsg .p { font-size: 12px; color: rgba(250,250,250,.5); margin-top: 3px; overflow-wrap: anywhere; }
+  .idle {
+    width: 56px; height: 56px; margin: 0 auto;
+    border-radius: 18px; display: grid; place-items: center;
+    background: rgba(255,255,255,.05);
+    border: 1px solid rgba(255,255,255,.09);
+    color: rgba(255,255,255,.42);
   }
-  .scr-idle svg { width: 26px; height: 26px; }
+  .idle svg { width: 24px; height: 24px; }
 
-  /* ===== PROGRESS ===== */
+  /* ===== STEP TRACK ===== */
   .track { display: flex; gap: 5px; }
-  .track i {
-    flex: 1; height: 4px; border-radius: 99px;
-    background: var(--line);
-    transition: background .35s ease;
-  }
-  .track i.ok { background: var(--a1); }
-  .track i.on { background: linear-gradient(90deg, var(--a1), var(--a2)); animation: pulse 1.1s ease-in-out infinite; }
+  .track i { flex: 1; height: 3px; border-radius: 99px; background: var(--ln); transition: background .35s ease; }
+  .track i.ok { background: var(--ac); }
+  .track i.on { background: linear-gradient(90deg, var(--ac), var(--ac-2)); animation: blink 1.1s ease-in-out infinite; }
 
-  /* ===== LIST CARDS ===== */
+  /* ===== JOB CARDS ===== */
   .jlist { display: flex; flex-direction: column; gap: 8px; }
   .jcard {
     display: flex; align-items: center; gap: 10px;
     padding: 11px 12px;
-    border-radius: var(--r-md);
-    border: 1px solid var(--line);
-    background: var(--surface);
+    border-radius: 16px;
+    border: 1px solid var(--ln);
+    background: var(--bg-2);
     cursor: pointer;
     transition: border-color .16s ease, background .16s ease, transform .12s ease;
   }
   .jcard:active { transform: scale(.99); }
-  .jcard.on {
-    border-color: var(--a1);
-    background: color-mix(in srgb, var(--a1) 8%, var(--surface));
-  }
+  .jcard.on { border-color: var(--ac); background: color-mix(in srgb, var(--ac) 7%, var(--bg-2)); }
   .jmain { flex: 1; min-width: 0; }
-  .jrow { display: flex; align-items: center; gap: 5px; margin-bottom: 4px; flex-wrap: wrap; }
-  .jprompt { font-size: 13.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .jmeta { font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); margin-top: 3px; }
+  .jtagrow { display: flex; align-items: center; gap: 5px; margin-bottom: 4px; flex-wrap: wrap; }
+  .jp { font-size: 13.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .jm { font-family: var(--mono); font-size: 10.5px; color: var(--tx-3); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  .tag {
+  .tg {
     font-family: var(--mono); font-size: 10px; font-weight: 500;
     padding: 2px 7px; border-radius: 6px;
-    background: color-mix(in srgb, var(--ink) 8%, transparent);
-    color: var(--ink-2);
+    background: var(--bg-3); color: var(--tx-2);
     white-space: nowrap;
   }
-  html[data-theme="light"] .tag { background: var(--surface-2); }
-  .tag.running { background: color-mix(in srgb, var(--a2) 16%, transparent); color: var(--a2); }
-  .tag.completed { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
-  .tag.failed { background: color-mix(in srgb, var(--err) 16%, transparent); color: var(--err); }
+  .tg.running { background: color-mix(in srgb, var(--ac) 18%, transparent); color: var(--ac); }
+  .tg.completed { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+  .tg.failed { background: color-mix(in srgb, var(--err) 18%, transparent); color: var(--err); }
 
   .sq {
     width: 38px; height: 38px; flex: 0 0 auto;
     display: grid; place-items: center;
     border-radius: 12px;
-    border: 1px solid var(--line);
-    background: var(--surface);
-    color: var(--ink-3);
+    border: 1px solid var(--ln);
+    background: var(--bg-2);
+    color: var(--tx-3);
     cursor: pointer;
     transition: all .15s ease;
   }
   .sq svg { width: 16px; height: 16px; }
-  .sq:hover, .sq:active { color: var(--ink); border-color: var(--line-2); }
-  .sq.hot:hover, .sq.hot:active { color: var(--err); border-color: var(--err); }
-  .sq.cy:hover, .sq.cy:active { color: var(--a2); border-color: var(--a2); }
+  .sq:hover, .sq:active { color: var(--tx); border-color: var(--ln-2); }
+  .sq.bad:hover, .sq.bad:active { color: var(--err); border-color: var(--err); }
+  .sq.good:hover, .sq.good:active { color: var(--ac); border-color: var(--ac); }
 
-  .logpane {
-    max-height: 170px; overflow-y: auto;
+  .logs {
+    max-height: 168px; overflow-y: auto;
     padding: 11px 12px;
-    border-radius: var(--r-md);
-    border: 1px solid var(--line);
-    background: var(--surface-2);
+    border-radius: 16px;
+    border: 1px solid var(--ln);
+    background: var(--bg-3);
     font-family: var(--mono); font-size: 10.5px; line-height: 1.7;
-    color: var(--ink-2);
+    color: var(--tx-2);
     overflow-wrap: anywhere;
     -webkit-overflow-scrolling: touch;
   }
-  .logpane .e { color: var(--err); }
+  .logs .e { color: var(--err); }
 
   /* ===== GALLERY ===== */
   .ggrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  @media (min-width: 480px) { .ggrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (min-width: 900px) { .ggrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-  .gcard { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
-  .gvid { aspect-ratio: 16 / 9; background: #000; display: block; width: 100%; object-fit: contain; }
+  @media (min-width: 460px) { .ggrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (min-width: 880px) { .ggrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .gcard { background: var(--bg-2); border: 1px solid var(--ln); border-radius: 22px; overflow: hidden; }
+  .gvid { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; object-fit: contain; }
   .gbody { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
-  .gprompt {
-    font-size: 13px;
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-    overflow: hidden; overflow-wrap: anywhere;
-  }
+  .gp { font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
   .gacts { display: flex; align-items: center; gap: 8px; }
   .gdl {
     flex: 1;
-    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-    height: 42px; border-radius: 13px;
-    background: linear-gradient(135deg, var(--a1), var(--a2));
-    color: #fff; font-size: 13px; font-weight: 700;
-    box-shadow: 0 6px 20px color-mix(in srgb, var(--a1) 30%, transparent);
+    display: inline-flex; align-items: center; justify-content: center;
+    height: 40px; border-radius: 13px;
+    background: linear-gradient(135deg, var(--ac), var(--ac-2));
+    color: var(--ac-ink);
   }
-  .gdl svg { width: 16px; height: 16px; }
+  .gdl svg { width: 17px; height: 17px; }
 
   /* ===== DOCK ===== */
   .dock {
     position: fixed; z-index: 50;
-    left: 10px; right: 10px;
-    bottom: calc(10px + var(--sb));
+    left: 12px; right: 12px;
+    bottom: calc(12px + var(--sb));
     display: flex; gap: 4px;
     padding: 7px;
-    border-radius: 24px;
-    background: color-mix(in srgb, var(--surface) 82%, transparent);
-    border: 1px solid var(--line);
-    box-shadow: 0 16px 50px rgba(0,0,0,.45);
-    backdrop-filter: saturate(180%) blur(22px);
-    -webkit-backdrop-filter: saturate(180%) blur(22px);
+    border-radius: 26px;
+    background: color-mix(in srgb, var(--bg-2) 84%, transparent);
+    border: 1px solid var(--ln);
+    box-shadow: 0 18px 50px rgba(0,0,0,.5);
+    backdrop-filter: saturate(180%) blur(24px);
+    -webkit-backdrop-filter: saturate(180%) blur(24px);
   }
-  @media (min-width: 820px) { .dock { display: none; } }
+  @media (min-width: 760px) { .dock { display: none; } }
   .dock button {
     position: relative; flex: 1;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
     height: 54px; padding: 0;
-    border: 0; border-radius: 18px;
-    background: transparent;
-    color: var(--ink-3);
-    font-size: 10px; font-weight: 600;
+    display: grid; place-items: center;
+    border: 0; border-radius: 19px;
+    background: transparent; color: var(--tx-3);
     cursor: pointer;
-    transition: color .18s ease, background .18s ease, transform .12s ease;
+    transition: color .18s ease, background .18s ease, transform .13s cubic-bezier(.3,1.3,.5,1);
   }
-  .dock button svg { width: 22px; height: 22px; }
+  .dock button svg { width: 23px; height: 23px; }
+  .dock button:active { transform: scale(.92); }
   .dock button.on {
-    color: #fff;
-    background: linear-gradient(135deg, var(--a1), var(--a2));
-    box-shadow: 0 8px 22px color-mix(in srgb, var(--a1) 45%, transparent);
+    background: linear-gradient(135deg, var(--ac), var(--ac-2));
+    color: var(--ac-ink);
+    box-shadow: 0 8px 22px color-mix(in srgb, var(--ac) 42%, transparent);
   }
-  .dock button:active { transform: scale(.94); }
   .dock .n {
-    position: absolute; top: 3px; right: calc(50% - 23px);
-    min-width: 17px; height: 17px; padding: 0 4px;
+    position: absolute; top: 5px; right: calc(50% - 24px);
+    min-width: 16px; height: 16px; padding: 0 4px;
     border-radius: 99px;
     background: var(--err); color: #fff;
-    font: 600 9.5px/17px var(--mono); text-align: center;
+    font: 700 9.5px/16px var(--mono); text-align: center;
   }
 
   /* ===== TOAST ===== */
   .toasts {
     position: fixed; z-index: 90;
     left: 50%; transform: translateX(-50%);
-    bottom: calc(86px + var(--sb));
+    bottom: calc(88px + var(--sb));
     display: flex; flex-direction: column; gap: 8px;
-    width: min(380px, calc(100vw - 28px));
+    width: min(360px, calc(100vw - 28px));
     pointer-events: none;
   }
-  @media (min-width: 820px) { .toasts { bottom: 26px; } }
+  @media (min-width: 760px) { .toasts { bottom: 26px; } }
   .toast {
-    padding: 13px 16px; border-radius: 15px;
-    background: var(--ink); color: var(--bg);
+    padding: 13px 16px; border-radius: 16px;
+    background: var(--tx); color: var(--bg);
     font-size: 13px; font-weight: 600;
-    box-shadow: 0 18px 50px rgba(0,0,0,.5);
+    box-shadow: 0 18px 50px rgba(0,0,0,.55);
     animation: tin .22s cubic-bezier(.2,.9,.3,1);
   }
   .toast.err { background: var(--err); color: #fff; }
   @keyframes tin { from { opacity: 0; transform: translateY(12px) scale(.96); } to { opacity: 1; transform: none; } }
 
-  .blank { text-align: center; padding: 44px 16px; color: var(--ink-3); font-size: 13px; }
+  .void { text-align: center; padding: 40px 16px; color: var(--tx-3); font-size: 13px; }
 
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
@@ -990,21 +960,21 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <svg style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
   <symbol id="mark" viewBox="0 0 256 256">
     <defs>
-      <linearGradient id="mg1" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stop-color="#18181b"/><stop offset="1" stop-color="#09090b"/>
+      <linearGradient id="mk1" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#2b2b31"/><stop offset="1" stop-color="#0b0b0d"/>
       </linearGradient>
-      <linearGradient id="mg2" x1="0" y1="1" x2="1" y2="0">
-        <stop offset="0" stop-color="#7c5cff"/><stop offset="1" stop-color="#22d3ee"/>
+      <linearGradient id="mk2" x1="0" y1="1" x2="1" y2="0">
+        <stop offset="0" stop-color="#ff7a59"/><stop offset="1" stop-color="#ffcc66"/>
       </linearGradient>
     </defs>
-    <rect width="256" height="256" rx="60" fill="url(#mg1)"/>
-    <path d="M86 74v108" stroke="url(#mg2)" stroke-width="22" stroke-linecap="round"/>
-    <path d="M110 128 168 78" stroke="url(#mg2)" stroke-width="22" stroke-linecap="round"/>
-    <path d="M110 128 172 178" stroke="url(#mg2)" stroke-width="22" stroke-linecap="round"/>
-    <circle cx="196" cy="58" r="11" fill="#22d3ee"/>
+    <rect width="256" height="256" rx="64" fill="url(#mk1)"/>
+    <path d="M84 70v116" stroke="url(#mk2)" stroke-width="20" stroke-linecap="round"/>
+    <path d="M108 128 170 74" stroke="url(#mk2)" stroke-width="20" stroke-linecap="round"/>
+    <path d="M108 128 174 182" stroke="url(#mk2)" stroke-width="20" stroke-linecap="round"/>
   </symbol>
 
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="12.5" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M8 20.5h8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
   <symbol id="i-gal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M10 9.2l4.6 2.8-4.6 2.8z" fill="currentColor"/></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></symbol>
@@ -1013,59 +983,51 @@ HTML_PAGE = r"""<!DOCTYPE html>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M15 5.6H6.6A1.6 1.6 0 0 0 5 7.2V15.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M12 3v2m0 14v2M5.6 5.6 7 7M17 17l1.4 1.4M3 12h2m14 0h2M5.6 18.4 7 17M17 7l1.4-1.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
-  <symbol id="i-proxy" viewBox="0 0 24 24"><path d="M12 3l7.5 3.5v5.8c0 4.2-3 7.6-7.5 9-4.5-1.4-7.5-4.8-7.5-9V6.5L12 3z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></symbol>
-  <symbol id="i-go" viewBox="0 0 24 24"><path d="M5 12h13M12 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3.5v5.8c0 4.2-3 7.6-7.5 9-4.5-1.4-7.5-4.8-7.5-9V6.5L12 3z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h13M12 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>
 
 <div class="app">
-  <header class="topbar" id="topbar">
-    <div class="topbar-in">
+  <header class="bar" id="bar">
+    <div class="bar-in">
       <svg class="mark"><use href="#mark"/></svg>
 
-      <nav class="railbar">
-        <button class="railbtn on" data-pane="gen">
-          <svg><use href="#i-plus"/></svg> Oluştur
-        </button>
-        <button class="railbtn" data-pane="stage">
-          <svg><use href="#i-play"/></svg> Sahne
-          <span class="n" id="nA" hidden></span>
-        </button>
-        <button class="railbtn" data-pane="gallery">
-          <svg><use href="#i-gal"/></svg> Galeri
-          <span class="n" id="nG" hidden></span>
-        </button>
-        <button class="railbtn" data-pane="tasks">
-          <svg><use href="#i-list"/></svg> Görevler
-        </button>
+      <nav class="rail">
+        <button class="on" data-view="gen" title="Oluştur"><svg><use href="#i-plus"/></svg></button>
+        <button data-view="stage" title="Sahne"><svg><use href="#i-play"/></svg>
+          <span class="n" id="nA" hidden></span></button>
+        <button data-view="gallery" title="Galeri"><svg><use href="#i-gal"/></svg>
+          <span class="n" id="nG" hidden></span></button>
+        <button data-view="tasks" title="Görevler"><svg><use href="#i-list"/></svg></button>
       </nav>
 
-      <span class="spacer"></span>
+      <span class="gap"></span>
 
-      <div class="tstat"><span class="led" id="led"></span><b id="credits">—</b></div>
-      <div class="tstat"><b id="timer">0s</b></div>
-      <button class="ibtn" id="themeBtn" aria-label="Theme">
+      <div class="pill"><span class="led" id="led"></span><b id="credits">—</b></div>
+      <div class="pill"><b id="timer">0s</b></div>
+      <button class="btn-i" id="themeBtn" aria-label="Tema">
         <svg id="themeIcon"><use href="#i-moon"/></svg>
       </button>
     </div>
   </header>
 
-  <main class="stage-area">
+  <main class="wrap">
 
-    <!-- ============ OLUŞTUR ============ -->
-    <section class="pane on" id="pane-gen">
-      <div class="grid">
-        <div class="sheet">
+    <!-- ================= OLUŞTUR ================= -->
+    <section class="view on" id="view-gen">
+      <div class="cols">
+        <div class="panel">
           <form id="genForm" autocomplete="off">
-            <div class="block">
-              <div class="prompt-wrap">
-                <textarea id="promptInput" maxlength="2000" placeholder="⤷ prompt">hello</textarea>
-                <span class="tnum" id="charCount">5</span>
+            <div class="row">
+              <div class="ta-wrap">
+                <textarea id="prompt" maxlength="2000" placeholder="Prompt">hello</textarea>
+                <span class="ta-n" id="cnum">5</span>
               </div>
             </div>
 
-            <div class="block">
-              <div class="frames">
+            <div class="row">
+              <div class="drops">
                 <label class="drop" id="dropStart">
                   <input type="file" id="inStart" accept="image/*" />
                   <div class="plus"><svg><use href="#i-plus"/></svg></div>
@@ -1077,23 +1039,23 @@ HTML_PAGE = r"""<!DOCTYPE html>
               </div>
             </div>
 
-            <div class="block">
-              <div class="pills" id="resGrid">
-                <button type="button" class="on hi" data-res="480P">480P</button>
+            <div class="row">
+              <div class="seg" id="resSeg">
+                <button type="button" class="on" data-res="480P">480P</button>
                 <button type="button" data-res="720P">720P</button>
                 <button type="button" data-res="1080P">1080P</button>
               </div>
             </div>
 
-            <div class="block">
+            <div class="row">
               <div class="dur">
-                <div class="dur-val"><span id="durNum">6</span><small style="font-size:11px;-webkit-text-fill-color:var(--ink-3)">s</small></div>
-                <input type="range" id="durRange" min="2" max="15" value="6" />
+                <b><span id="durN">6</span><i>s</i></b>
+                <input type="range" id="durR" min="2" max="15" value="6" />
               </div>
             </div>
 
-            <div class="block">
-              <div class="pills wrap" id="ratioGrid">
+            <div class="row">
+              <div class="seg grid" id="ratioSeg">
                 <button type="button" class="on" data-ratio="adaptive">Auto</button>
                 <button type="button" data-ratio="16:9">16:9</button>
                 <button type="button" data-ratio="9:16">9:16</button>
@@ -1103,104 +1065,100 @@ HTML_PAGE = r"""<!DOCTYPE html>
               </div>
             </div>
 
-            <div class="block">
-              <div class="rrow">
-                <span class="ric"><svg><use href="#i-proxy"/></svg></span>
+            <div class="row">
+              <div class="sw-row">
+                <span class="lb"><svg><use href="#i-shield"/></svg><b>Proxy</b></span>
                 <label class="sw">
-                  <input type="checkbox" id="proxyToggle" {{ 'checked' if proxy_default else '' }} />
+                  <input type="checkbox" id="proxy" {{ 'checked' if proxy_default else '' }} />
                   <i></i>
                 </label>
               </div>
             </div>
 
-            <div class="block">
+            <div class="row">
               <button type="submit" class="cta" id="sendBtn">
-                <span class="c" id="sendCost">42</span>
-                <svg><use href="#i-go"/></svg>
+                <span id="cost">42</span>
+                <svg><use href="#i-arrow"/></svg>
               </button>
             </div>
           </form>
         </div>
 
-        <div class="col">
+        <div class="stack">
           <div class="screen">
-            <div class="scr-msg" id="blank1">
-              <div class="scr-idle"><svg><use href="#i-plus"/></svg></div>
-            </div>
-            <div class="scr-msg" id="loading1" hidden>
+            <div class="smsg" id="blank1"><div class="idle"><svg><use href="#i-play"/></svg></div></div>
+            <div class="smsg" id="load1" hidden>
               <div class="ring"></div>
-              <div class="h" id="t1"></div>
-              <div class="p" id="s1"></div>
+              <div class="h" id="h1"></div>
+              <div class="p" id="p1"></div>
             </div>
-            <video id="vid1" hidden controls muted loop playsinline></video>
+            <video id="v1" hidden controls muted loop playsinline></video>
           </div>
 
-          <div class="track" id="track1">
+          <div class="track" id="trk1">
             <i data-s="auth"></i><i data-s="upload"></i><i data-s="submit"></i><i data-s="polling"></i><i data-s="download"></i>
           </div>
 
-          <div class="jlist" id="miniList"></div>
+          <div class="jlist" id="mini"></div>
 
-          <div class="logpane" id="logBox">—</div>
+          <div class="logs" id="log1">—</div>
         </div>
       </div>
     </section>
 
-    <!-- ============ SAHNE ============ -->
-    <section class="pane" id="pane-stage">
-      <div class="col">
+    <!-- ================= SAHNE ================= -->
+    <section class="view" id="view-stage">
+      <div class="stack">
         <div class="screen" style="aspect-ratio:16/9">
-          <div class="scr-msg" id="blank2">
-            <div class="scr-idle"><svg><use href="#i-play"/></svg></div>
-          </div>
-          <div class="scr-msg" id="loading2" hidden>
+          <div class="smsg" id="blank2"><div class="idle"><svg><use href="#i-play"/></svg></div></div>
+          <div class="smsg" id="load2" hidden>
             <div class="ring"></div>
-            <div class="h" id="t2"></div>
-            <div class="p" id="s2"></div>
+            <div class="h" id="h2"></div>
+            <div class="p" id="p2"></div>
           </div>
-          <video id="vid2" hidden controls muted loop playsinline></video>
+          <video id="v2" hidden controls muted loop playsinline></video>
         </div>
 
-        <div class="track" id="track2">
+        <div class="track" id="trk2">
           <i data-s="auth"></i><i data-s="upload"></i><i data-s="submit"></i><i data-s="polling"></i><i data-s="download"></i>
         </div>
 
         <div style="display:flex; gap:9px">
-          <a class="ibtn on" id="dlMain" hidden download><svg><use href="#i-dl"/></svg></a>
-          <button class="ibtn hot" id="delSelected"><svg><use href="#i-del"/></svg></button>
-          <span class="spacer"></span>
-          <button class="ibtn" id="logJump"><svg><use href="#i-down"/></svg></button>
+          <a class="btn-i good" id="dlMain" hidden download><svg><use href="#i-dl"/></svg></a>
+          <button class="btn-i bad" id="delSel"><svg><use href="#i-del"/></svg></button>
+          <span class="gap"></span>
+          <button class="btn-i" id="jump"><svg><use href="#i-down"/></svg></button>
         </div>
 
-        <div class="sheet">
-          <div class="block" id="infoBox" style="font-family:var(--mono);font-size:11px;line-height:1.95;color:var(--ink-2)"></div>
-          <div class="block" style="border-top:1px solid var(--line)">
-            <div class="logpane" id="logBox2" style="max-height:250px;border:0;padding:0">—</div>
+        <div class="panel">
+          <div class="row" id="info" style="font-family:var(--mono);font-size:11px;line-height:2;color:var(--tx-2)"></div>
+          <div class="row" style="border-top:1px solid var(--ln);padding:12px">
+            <div class="logs" id="log2" style="max-height:250px;border:0;padding:0;background:transparent">—</div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- ============ GALERİ ============ -->
-    <section class="pane" id="pane-gallery">
-      <div class="ggrid" id="galGrid"></div>
+    <!-- ================= GALERİ ================= -->
+    <section class="view" id="view-gallery">
+      <div class="ggrid" id="gal"></div>
     </section>
 
-    <!-- ============ GÖREVLER ============ -->
-    <section class="pane" id="pane-tasks">
+    <!-- ================= GÖREVLER ================= -->
+    <section class="view" id="view-tasks">
       <div style="display:flex; justify-content:flex-end; margin-bottom:10px">
-        <button class="ibtn hot" id="clearAll"><svg><use href="#i-del"/></svg></button>
+        <button class="btn-i bad" id="clearAll"><svg><use href="#i-del"/></svg></button>
       </div>
-      <div class="jlist" id="taskRows"></div>
+      <div class="jlist" id="rows"></div>
     </section>
 
   </main>
 
   <nav class="dock" id="dock">
-    <button class="on" data-pane="gen"><svg><use href="#i-plus"/></svg></button>
-    <button data-pane="stage"><svg><use href="#i-play"/></svg><span class="n" id="nA2" hidden></span></button>
-    <button data-pane="gallery"><svg><use href="#i-gal"/></svg><span class="n" id="nG2" hidden></span></button>
-    <button data-pane="tasks"><svg><use href="#i-list"/></svg></button>
+    <button class="on" data-view="gen"><svg><use href="#i-plus"/></svg></button>
+    <button data-view="stage"><svg><use href="#i-play"/></svg><span class="n" id="nA2" hidden></span></button>
+    <button data-view="gallery"><svg><use href="#i-gal"/></svg><span class="n" id="nG2" hidden></span></button>
+    <button data-view="tasks"><svg><use href="#i-list"/></svg></button>
   </nav>
 </div>
 
@@ -1210,173 +1168,166 @@ HTML_PAGE = r"""<!DOCTYPE html>
 const RATES = { "480P": 7, "720P": 13, "1080P": 25 };
 const ORDER = ["auth", "upload", "submit", "polling", "download"];
 const $ = (id) => document.getElementById(id);
-const S = (name) => '<svg><use href="#' + name + '"/></svg>';
+const I = (n) => '<svg><use href="#' + n + '"/></svg>';
 
-const st = {
+const S = {
   res: "480P", ratio: "adaptive", dur: 6,
   startFile: null, endFile: null,
-  selected: null, jobs: [], timer: null
+  sel: null, jobs: [], timer: null
 };
 
-function esc(s) {
-  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-  }[c]));
-}
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+}[c]));
 
-function toast(msg, err) {
+function toast(msg, bad) {
   const n = document.createElement("div");
-  n.className = "toast" + (err ? " err" : "");
+  n.className = "toast" + (bad ? " err" : "");
   n.textContent = msg;
   $("toasts").appendChild(n);
-  setTimeout(() => n.remove(), 2800);
+  setTimeout(() => n.remove(), 2600);
 }
 
-async function copyText(t) {
+async function copy(t) {
   try { await navigator.clipboard.writeText(t || ""); toast("✓"); }
   catch (e) { toast("✕", true); }
 }
 
-/* ---------- theme ---------- */
+/* ---------- tema ---------- */
 function paintTheme() {
   const dark = document.documentElement.getAttribute("data-theme") === "dark";
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", dark ? "#09090b" : "#fafaf9");
+  if (meta) meta.setAttribute("content", dark ? "#0b0b0d" : "#f7f7f8");
   $("themeIcon").innerHTML = '<use href="#' + (dark ? "i-sun" : "i-moon") + '"/>';
 }
 paintTheme();
 $("themeBtn").addEventListener("click", () => {
   const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
   document.documentElement.setAttribute("data-theme", next);
-  try { localStorage.setItem("k3-theme", next); } catch (e) {}
+  try { localStorage.setItem("k3t", next); } catch (e) {}
   paintTheme();
 });
 
-/* ---------- panes ---------- */
-function setPane(p) {
-  document.querySelectorAll(".pane").forEach((s) => s.classList.toggle("on", s.id === "pane-" + p));
-  document.querySelectorAll(".railbtn, .dock button").forEach((b) => b.classList.toggle("on", b.dataset.pane === p));
+/* ---------- görünüm ---------- */
+function go(v) {
+  document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.id === "view-" + v));
+  document.querySelectorAll(".rail button, .dock button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
   window.scrollTo(0, 0);
 }
-document.querySelectorAll(".railbtn, .dock button").forEach((b) =>
-  b.addEventListener("click", () => setPane(b.dataset.pane))
+document.querySelectorAll(".rail button, .dock button").forEach((b) =>
+  b.addEventListener("click", () => go(b.dataset.view))
 );
 
 window.addEventListener("scroll", () => {
-  $("topbar").classList.toggle("solid", window.scrollY > 4);
+  $("bar").classList.toggle("solid", window.scrollY > 3);
 }, { passive: true });
 
-/* ---------- controls ---------- */
-$("resGrid").addEventListener("click", (e) => {
+/* ---------- kontroller ---------- */
+$("resSeg").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-res]");
   if (!b) return;
-  st.res = b.dataset.res;
-  $("resGrid").querySelectorAll("button").forEach((x) => {
-    x.classList.toggle("on", x === b);
-    x.classList.toggle("hi", x === b);
-  });
+  S.res = b.dataset.res;
+  $("resSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
   cost();
 });
 
-$("ratioGrid").addEventListener("click", (e) => {
+$("ratioSeg").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-ratio]");
   if (!b) return;
-  st.ratio = b.dataset.ratio;
-  $("ratioGrid").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+  S.ratio = b.dataset.ratio;
+  $("ratioSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
 });
 
-const rng = $("durRange");
+const rng = $("durR");
 function paintRng() {
   const p = ((rng.value - rng.min) / (rng.max - rng.min)) * 100;
-  rng.style.setProperty("--pct", p + "%");
+  rng.style.setProperty("--p", p + "%");
 }
 rng.addEventListener("input", () => {
-  st.dur = Number(rng.value);
-  $("durNum").textContent = st.dur;
+  S.dur = Number(rng.value);
+  $("durN").textContent = S.dur;
   paintRng();
   cost();
 });
 paintRng();
 
-$("promptInput").addEventListener("input", (e) => { $("charCount").textContent = e.target.value.length; });
-$("charCount").textContent = $("promptInput").value.length;
+$("prompt").addEventListener("input", (e) => { $("cnum").textContent = e.target.value.length; });
+$("cnum").textContent = $("prompt").value.length;
 
-function cost() {
-  $("sendCost").textContent = st.dur * (RATES[st.res] || 7);
-}
+function cost() { $("cost").textContent = S.dur * (RATES[S.res] || 7); }
 cost();
 
 function bindDrop(dropId, inputId, key) {
   const drop = $(dropId), input = $(inputId);
-  const render = (file) => {
-    st[key] = file || null;
-    drop.querySelectorAll("img.pv, .pv-x").forEach((n) => n.remove());
+  const set = (file) => {
+    S[key] = file || null;
+    drop.querySelectorAll("img, .x").forEach((n) => n.remove());
     if (file) {
       const img = document.createElement("img");
-      img.className = "pv"; img.src = URL.createObjectURL(file); img.alt = "";
+      img.src = URL.createObjectURL(file); img.alt = "";
       const x = document.createElement("button");
-      x.type = "button"; x.className = "pv-x"; x.textContent = "✕";
+      x.type = "button"; x.className = "x"; x.innerHTML = I("i-x");
       x.addEventListener("click", (ev) => {
         ev.preventDefault(); ev.stopPropagation();
-        input.value = ""; render(null);
+        input.value = ""; set(null);
       });
       drop.append(img, x);
     }
   };
-  input.addEventListener("change", () => input.files && input.files[0] && render(input.files[0]));
+  input.addEventListener("change", () => input.files[0] && set(input.files[0]));
   ["dragover", "dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => {
     e.preventDefault();
     drop.classList.toggle("over", ev === "dragover");
-    if (ev === "drop" && e.dataTransfer.files[0]) render(e.dataTransfer.files[0]);
+    if (ev === "drop" && e.dataTransfer.files[0]) set(e.dataTransfer.files[0]);
   }));
 }
 bindDrop("dropStart", "inStart", "startFile");
 bindDrop("dropEnd", "inEnd", "endFile");
 
-/* ---------- start ---------- */
+/* ---------- başlat ---------- */
 $("genForm").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const b = $("sendBtn");
-  b.disabled = true;
+  const btn = $("sendBtn");
+  btn.disabled = true;
   try {
     const fd = new FormData();
-    fd.append("prompt", $("promptInput").value.trim() || "hello");
-    fd.append("resolution", st.res);
-    fd.append("duration", String(st.dur));
-    fd.append("ratio", st.ratio);
-    fd.append("proxy_mode", $("proxyToggle").checked ? "1" : "0");
-    if (st.startFile) fd.append("start_image", st.startFile);
-    if (st.endFile) fd.append("end_image", st.endFile);
+    fd.append("prompt", $("prompt").value.trim() || "hello");
+    fd.append("resolution", S.res);
+    fd.append("duration", String(S.dur));
+    fd.append("ratio", S.ratio);
+    fd.append("proxy_mode", $("proxy").checked ? "1" : "0");
+    if (S.startFile) fd.append("start_image", S.startFile);
+    if (S.endFile) fd.append("end_image", S.endFile);
 
     const r = await fetch("/api/generate", { method: "POST", body: fd });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || "✕");
-    st.selected = d.job_id;
+    S.sel = d.job_id;
     await sync();
     ensurePoll();
     toast("✓");
-    setPane("stage");
+    go("stage");
   } catch (err) {
     toast(err.message, true);
   } finally {
-    b.disabled = false;
+    btn.disabled = false;
   }
 });
 
-/* ---------- render ---------- */
-function paintTrack(container, step, status) {
+/* ---------- çizim ---------- */
+function track(box, step, status) {
   const idx = ORDER.indexOf(step);
-  container.querySelectorAll("i").forEach((n) => {
+  box.querySelectorAll("i").forEach((n) => {
     const i = ORDER.indexOf(n.dataset.s);
-    n.classList.remove("on", "ok");
+    n.classList.remove("ok", "on");
     if (status === "completed") { n.classList.add("ok"); return; }
     if (i >= 0 && idx >= 0 && i < idx) n.classList.add("ok");
     else if (i === idx) n.classList.add("on");
   });
 }
 
-function paintScreen(job, ids) {
-  const v = $(ids.video), b = $(ids.blank), l = $(ids.loading);
+function screen(job, k) {
+  const v = $("v" + k), b = $("blank" + k), l = $("load" + k);
   if (!job) {
     v.hidden = true; v.removeAttribute("src"); v.removeAttribute("data-src");
     b.hidden = false; l.hidden = true;
@@ -1391,16 +1342,16 @@ function paintScreen(job, ids) {
     v.hidden = false;
   } else if (job.status === "failed") {
     v.hidden = true; b.hidden = true; l.hidden = false;
-    $(ids.title).textContent = "✕";
-    $(ids.sub).textContent = job.error || "";
+    $("h" + k).textContent = "✕";
+    $("p" + k).textContent = job.error || "";
   } else {
     v.hidden = true; b.hidden = true; l.hidden = false;
-    $(ids.title).textContent = "";
-    $(ids.sub).textContent = job.step === "polling" ? (job.poll_elapsed || 0) + "s" : "";
+    $("h" + k).textContent = "";
+    $("p" + k).textContent = job.step === "polling" ? (job.poll_elapsed || 0) + "s" : "";
   }
 }
 
-function paintLog(id, job) {
+function logs(id, job) {
   const box = $(id);
   box.innerHTML = (job.logs || []).map((l) =>
     '<div' + (l.includes("HATA:") ? ' class="e"' : '') + '>' + esc(l) + "</div>"
@@ -1408,10 +1359,10 @@ function paintLog(id, job) {
   box.scrollTop = box.scrollHeight;
 }
 
-function renderSelected(job) {
+function selected(job) {
   if (!job) {
-    $("infoBox").innerHTML = "—";
-    $("logBox2").innerHTML = "—";
+    $("info").innerHTML = "—";
+    $("log2").innerHTML = "—";
     $("dlMain").hidden = true;
     return;
   }
@@ -1420,21 +1371,19 @@ function renderSelected(job) {
   const live = job.status === "running" || job.status === "queued";
   $("led").className = "led " + (live ? "live" : "ok");
 
-  paintTrack($("track1"), job.step, job.status);
-  paintTrack($("track2"), job.step, job.status);
-
-  paintScreen(job, { video: "vid1", blank: "blank1", loading: "loading1", title: "t1", sub: "s1" });
-  paintScreen(job, { video: "vid2", blank: "blank2", loading: "loading2", title: "t2", sub: "s2" });
-
-  paintLog("logBox", job);
-  paintLog("logBox2", job);
+  track($("trk1"), job.step, job.status);
+  track($("trk2"), job.step, job.status);
+  screen(job, 1);
+  screen(job, 2);
+  logs("log1", job);
+  logs("log2", job);
 
   const dl = $("dlMain");
   if (job.status === "completed" && job.local_videos && job.local_videos[0]) {
     dl.href = job.local_videos[0]; dl.hidden = false;
   } else dl.hidden = true;
 
-  $("infoBox").innerHTML = [
+  $("info").innerHTML = [
     ["st", job.status],
     ["res", job.resolution],
     ["dur", job.duration + "s"],
@@ -1442,116 +1391,106 @@ function renderSelected(job) {
     ["mode", job.mode_label],
     ["task", job.task_id || "—"],
     ["sec", (job.elapsed || 0)]
-  ].map(([k, v]) =>
-    '<div><span style="color:var(--ink-3)">' + k + '</span> ' + esc(v) + "</div>"
-  ).join("");
+  ].map(([k, v]) => '<div><span style="color:var(--tx-3)">' + k + "</span> " + esc(v) + "</div>").join("");
 }
 
-function tags(j) {
-  return '<span class="tag ' + j.status + '">' + j.status + "</span>" +
-    '<span class="tag">' + esc(j.resolution) + "</span>" +
-    '<span class="tag">' + j.duration + "s</span>";
-}
+const tags = (j) =>
+  '<span class="tg ' + j.status + '">' + j.status + "</span>" +
+  '<span class="tg">' + esc(j.resolution) + "</span>" +
+  '<span class="tg">' + j.duration + "s</span>";
 
-function renderMini(jobs) {
-  const box = $("miniList");
-  if (!jobs.length) { box.innerHTML = '<div class="blank" style="padding:18px">—</div>'; return; }
+function mini(jobs) {
+  const box = $("mini");
+  if (!jobs.length) { box.innerHTML = '<div class="void" style="padding:16px">—</div>'; return; }
   box.innerHTML = jobs.slice(0, 6).map((j) => (
-    '<div class="jcard ' + (j.id === st.selected ? "on" : "") + '" data-id="' + j.id + '">' +
+    '<div class="jcard ' + (j.id === S.sel ? "on" : "") + '" data-id="' + j.id + '">' +
       '<div class="jmain">' +
-        '<div class="jrow">' + tags(j) + "</div>" +
-        '<div class="jprompt">' + esc(j.prompt) + "</div>" +
+        '<div class="jtagrow">' + tags(j) + "</div>" +
+        '<div class="jp">' + esc(j.prompt) + "</div>" +
       "</div>" +
-      '<button class="sq hot" data-del="' + j.id + '">' + S("i-del") + "</button>" +
+      '<button class="sq bad" data-del="' + j.id + '">' + I("i-del") + "</button>" +
     "</div>"
   )).join("");
-
   box.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", (e) => {
-    e.stopPropagation(); removeJob(b.dataset.del);
+    e.stopPropagation(); remove(b.dataset.del);
   }));
   box.querySelectorAll(".jcard").forEach((c) => c.addEventListener("click", () => {
-    st.selected = c.dataset.id;
-    renderSelected(st.jobs.find((x) => x.id === st.selected));
-    renderMini(st.jobs);
+    S.sel = c.dataset.id;
+    selected(S.jobs.find((x) => x.id === S.sel));
+    mini(S.jobs);
   }));
 }
 
-function renderGallery(jobs) {
-  const done = jobs.filter((j) => j.status === "completed" && j.local_videos && j.local_videos.length);
-  [["nG"], ["nG2"]].forEach(([id]) => {
-    $(id).hidden = !done.length;
-    $(id).textContent = done.length;
-  });
-  const g = $("galGrid");
-  if (!done.length) { g.innerHTML = '<div class="blank">—</div>'; return; }
-
+function gallery(jobs) {
+  const done = jobs.filter((j) => j.status === "completed" && j.local_videos && j.local_videos[0]);
+  [["nG"], ["nG2"]].forEach(([id]) => { $(id).hidden = !done.length; $(id).textContent = done.length; });
+  const g = $("gal");
+  if (!done.length) { g.innerHTML = '<div class="void">—</div>'; return; }
   g.innerHTML = done.map((j) => (
     '<article class="gcard">' +
       '<video class="gvid" src="' + j.local_videos[0] + '" controls muted loop playsinline preload="metadata"></video>' +
       '<div class="gbody">' +
-        '<div class="jrow"><span class="tag completed">' + esc(j.resolution) + "</span>" +
-          '<span class="tag">' + j.duration + "s</span>" +
-          '<span class="tag">' + esc(j.ratio) + "</span></div>" +
-        '<div class="gprompt">' + esc(j.prompt) + "</div>" +
+        '<div class="jtagrow"><span class="tg completed">' + esc(j.resolution) + "</span>" +
+          '<span class="tg">' + j.duration + "s</span>" +
+          '<span class="tg">' + esc(j.ratio) + "</span></div>" +
+        '<div class="gp">' + esc(j.prompt) + "</div>" +
         '<div class="gacts">' +
-          '<button class="sq cy" data-copy="' + j.id + '">' + S("i-copy") + "</button>" +
-          '<a class="gdl" href="' + j.local_videos[0] + '" download>' + S("i-dl") + "</a>" +
-          '<button class="sq hot" data-gdel="' + j.id + '">' + S("i-del") + "</button>" +
+          '<button class="sq good" data-copy="' + j.id + '">' + I("i-copy") + "</button>" +
+          '<a class="gdl" href="' + j.local_videos[0] + '" download>' + I("i-dl") + "</a>" +
+          '<button class="sq bad" data-gdel="' + j.id + '">' + I("i-del") + "</button>" +
         "</div>" +
       "</div>" +
     "</article>"
   )).join("");
-
   g.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => {
-    const j = st.jobs.find((x) => x.id === b.dataset.copy);
-    if (j) copyText(j.prompt);
+    const j = S.jobs.find((x) => x.id === b.dataset.copy);
+    if (j) copy(j.prompt);
   }));
-  g.querySelectorAll("[data-gdel]").forEach((b) => b.addEventListener("click", () => removeJob(b.dataset.gdel)));
+  g.querySelectorAll("[data-gdel]").forEach((b) => b.addEventListener("click", () => remove(b.dataset.gdel)));
 }
 
-function renderRows(jobs) {
-  const box = $("taskRows");
-  if (!jobs.length) { box.innerHTML = '<div class="blank">—</div>'; return; }
+function rows(jobs) {
+  const box = $("rows");
+  if (!jobs.length) { box.innerHTML = '<div class="void">—</div>'; return; }
   box.innerHTML = jobs.map((j) => (
     '<div class="jcard" data-row="' + j.id + '">' +
       '<div class="jmain">' +
-        '<div class="jrow">' + tags(j) + "</div>" +
-        '<div class="jprompt">' + esc(j.prompt) + "</div>" +
-        '<div class="jmeta">' + esc(j.ratio) + " · " + esc(j.mode_label) + " · " + (j.elapsed || 0) + "s</div>" +
+        '<div class="jtagrow">' + tags(j) + "</div>" +
+        '<div class="jp">' + esc(j.prompt) + "</div>" +
+        '<div class="jm">' + esc(j.ratio) + " · " + esc(j.mode_label) + " · " + (j.elapsed || 0) + "s</div>" +
       "</div>" +
       (j.status === "completed" && j.local_videos && j.local_videos[0]
-        ? '<a class="sq cy" href="' + j.local_videos[0] + '" download>' + S("i-dl") + "</a>" : "") +
-      '<button class="sq" data-open="' + j.id + '">' + S("i-play") + "</button>" +
-      '<button class="sq hot" data-delrow="' + j.id + '">' + S("i-del") + "</button>" +
+        ? '<a class="sq good" href="' + j.local_videos[0] + '" download>' + I("i-dl") + "</a>" : "") +
+      '<button class="sq" data-open="' + j.id + '">' + I("i-play") + "</button>" +
+      '<button class="sq bad" data-rm="' + j.id + '">' + I("i-del") + "</button>" +
     "</div>"
   )).join("");
-
   box.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => {
-    st.selected = b.dataset.open;
-    renderSelected(st.jobs.find((x) => x.id === st.selected));
-    renderMini(st.jobs);
-    setPane("stage");
+    S.sel = b.dataset.open;
+    selected(S.jobs.find((x) => x.id === S.sel));
+    mini(S.jobs);
+    go("stage");
   }));
-  box.querySelectorAll("[data-delrow]").forEach((b) => b.addEventListener("click", () => removeJob(b.dataset.delrow)));
+  box.querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => remove(b.dataset.rm)));
 }
 
-/* ---------- delete ---------- */
-async function removeJob(id) {
-  const j = st.jobs.find((x) => x.id === id);
+/* ---------- sil ---------- */
+async function remove(id) {
+  const j = S.jobs.find((x) => x.id === id);
   if (j && (j.status === "running" || j.status === "queued")) { toast("✕", true); return; }
   try {
     const r = await fetch("/api/jobs/" + id, { method: "DELETE" });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || "✕");
-    if (st.selected === id) st.selected = null;
+    if (S.sel === id) S.sel = null;
     toast("✓");
     await sync();
   } catch (err) { toast(err.message, true); }
 }
 
-$("delSelected").addEventListener("click", () => {
-  if (!st.selected) { toast("✕", true); return; }
-  removeJob(st.selected);
+$("delSel").addEventListener("click", () => {
+  if (!S.sel) { toast("✕", true); return; }
+  remove(S.sel);
 });
 
 $("clearAll").addEventListener("click", async () => {
@@ -1559,13 +1498,13 @@ $("clearAll").addEventListener("click", async () => {
     const r = await fetch("/api/jobs", { method: "DELETE" });
     const d = await r.json();
     toast("✓ " + (d.deleted ? d.deleted.length : 0));
-    st.selected = null;
+    S.sel = null;
     await sync();
   } catch (e) { toast("✕", true); }
 });
 
-$("logJump").addEventListener("click", () => {
-  const b = $("logBox2"); b.scrollTop = b.scrollHeight;
+$("jump").addEventListener("click", () => {
+  const b = $("log2"); b.scrollTop = b.scrollHeight;
 });
 
 /* ---------- polling ---------- */
@@ -1574,7 +1513,7 @@ async function sync() {
     const r = await fetch("/api/jobs");
     const d = await r.json();
     const jobs = d.jobs || [];
-    st.jobs = jobs;
+    S.jobs = jobs;
 
     const active = jobs.filter((j) => j.status === "running" || j.status === "queued");
     [["nA"], ["nA2"]].forEach(([id]) => {
@@ -1582,26 +1521,26 @@ async function sync() {
       $(id).textContent = active.length;
     });
 
-    if (!st.selected && jobs.length) st.selected = (active[0] || jobs[0]).id;
-    const sel = jobs.find((j) => j.id === st.selected) || null;
-    renderSelected(sel);
-    if (!sel) paintScreen(null, { video: "vid2", blank: "blank2", loading: "loading2", title: "t2", sub: "s2" });
+    if (!S.sel && jobs.length) S.sel = (active[0] || jobs[0]).id;
+    const cur = jobs.find((j) => j.id === S.sel) || null;
+    selected(cur);
+    if (!cur) screen(null, 2);
 
-    renderMini(jobs);
-    renderGallery(jobs);
-    renderRows(jobs);
+    mini(jobs);
+    gallery(jobs);
+    rows(jobs);
 
-    if (!active.length && st.timer) { clearInterval(st.timer); st.timer = null; }
+    if (!active.length && S.timer) { clearInterval(S.timer); S.timer = null; }
   } catch (e) {}
 }
 
 function ensurePoll() {
-  if (!st.timer) st.timer = setInterval(sync, 1500);
+  if (!S.timer) S.timer = setInterval(sync, 1500);
 }
 
 window.addEventListener("DOMContentLoaded", async () => {
   await sync();
-  if (st.jobs.some((j) => j.status === "running" || j.status === "queued")) ensurePoll();
+  if (S.jobs.some((j) => j.status === "running" || j.status === "queued")) ensurePoll();
 });
 </script>
 </body>
