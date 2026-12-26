@@ -570,16 +570,18 @@ HTML_PAGE = r"""<!DOCTYPE html>
     }
 
     /* ===================== CONTROL DECK ===================== */
-    /* Form govdesi: yuksekligi icerige gore, bosluk YUTMAZ */
+    /* Form panelin tum dikey alanini DOLDURUR (bosluk yutma burada) */
     .deck-body {
-      flex: 0 0 auto;
+      flex: 1 1 auto;
+      min-height: 0;
       overflow: hidden;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      justify-content: space-between;   /* alanlar yukaridan asagiya esit dagilir */
+      gap: 0;
     }
 
-    /* Hicbir alan dikeyde esnemez */
+    /* Alanlar esnemesin ama aralarindaki bosluk esit dagilsin */
     .deck-body > * { flex: 0 0 auto; }
 
     .field {
@@ -859,11 +861,11 @@ HTML_PAGE = r"""<!DOCTYPE html>
     .switch input:checked + .track { background: var(--gold-line); }
     .switch input:checked + .track::before { transform: translateX(17px); background: var(--gold-2); }
 
-    /* Generate — panelin EN DIBINE yapisir, altinda bosluk olusmaz */
+    /* Buton formun HEMEN altinda — footer bosluk yutmaz */
     .deck-footer {
       flex: 0 0 auto;
-      margin-top: auto;
-      padding-top: 8px;
+      margin-top: 0;
+      padding-top: 10px;
     }
 
     .generate {
@@ -1304,7 +1306,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
       .panel { padding: 12px 13px; }
       .panel-title { margin-bottom: 8px; }
       .panel-title h2 { font-size: 14px; }
-      .deck-body { gap: 6px; }
       .field { gap: 3px; }
       .label-row { min-height: 19px; }
       .badge { padding: 2px 9px; }
@@ -1313,7 +1314,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       textarea { height: 54px; min-height: 54px; max-height: 54px; font-size: 12px; }
       .range { padding: 5px 10px; }
       .toggle-row { padding: 6px 10px; }
-      .deck-footer { padding-top: 6px; }
+      .deck-footer { padding-top: 8px; }
       .generate { padding: 11px 16px; font-size: 12.5px; }
       .dock { height: 118px; }
       .cinema { min-height: 0; }
