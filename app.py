@@ -577,10 +577,19 @@ HTML_PAGE = r"""<!DOCTYPE html>
       overflow: hidden;           /* MASAUSTU: kaydirma YOK */
       display: flex;
       flex-direction: column;
-      gap: 9px;
+      gap: 8px;
     }
 
-    .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+    /* Hicbir alan dikeyde esnemez; bosluk butonun ustunde birikmez */
+    .deck-body > * { flex: 0 0 auto; }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+      flex: 0 0 auto;
+    }
 
     /* Etiket satiri: sabit yukseklik yok, badge kesilmesin */
     .label-row {
@@ -623,7 +632,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     }
 
     /* Frames */
-    .frames { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .frames { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: 0 0 auto; }
 
     .dropzone {
       position: relative;
@@ -733,7 +742,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     }
 
     /* Pills */
-    .pills { display: flex; flex-wrap: wrap; gap: 5px; }
+    .pills { display: flex; flex-wrap: wrap; gap: 5px; flex: 0 0 auto; }
     .pill {
       appearance: none;
       border: 1px solid var(--hairline);
@@ -765,6 +774,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       background: var(--surface-3);
       border: 1px solid var(--hairline);
       width: 100%;
+      flex: 0 0 auto;
     }
     input[type="range"] {
       -webkit-appearance: none;
@@ -816,6 +826,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       border-radius: var(--r-md);
       background: var(--surface-3);
       border: 1px solid var(--hairline);
+      flex: 0 0 auto;
     }
     .toggle-info { min-width: 0; }
     .toggle-info strong { display: block; font-size: 11.5px; font-weight: 600; }
@@ -850,7 +861,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     .switch input:checked + .track::before { transform: translateX(17px); background: var(--gold-2); }
 
     /* Generate */
-    .deck-footer { flex: 0 0 auto; padding-top: 10px; }
+    .deck-footer { flex: 0 0 auto; padding-top: 8px; }
 
     .generate {
       width: 100%;
@@ -1271,7 +1282,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
       .panel { padding: 12px 13px; }
       .panel-title { margin-bottom: 8px; }
       .panel-title h2 { font-size: 14px; }
-      .deck-body { gap: 7px; }
+      .deck-body { gap: 6px; }
+      .field { gap: 3px; }
       .label-row { min-height: 19px; }
       .badge { padding: 2px 9px; }
       .dropzone { min-height: 62px; }
@@ -1279,7 +1291,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       textarea { height: 54px; min-height: 54px; max-height: 54px; font-size: 12px; }
       .range { padding: 5px 10px; }
       .toggle-row { padding: 6px 10px; }
-      .deck-footer { padding-top: 8px; }
+      .deck-footer { padding-top: 6px; }
       .generate { padding: 11px 16px; font-size: 12.5px; }
       .dock { height: 118px; }
       .cinema { min-height: 0; }
