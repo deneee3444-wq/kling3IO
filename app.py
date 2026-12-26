@@ -134,7 +134,7 @@ def run_generation_job(
         session_res.raise_for_status()
         user_id = session_res.json().get("data", {}).get("user", {}).get("id")
 
-        # 6. Kredi bilgisi (fiyat hesaplamasina dahil edilmez)
+        # 6. Kredi bilgisi (arayuzde gosterilmez)
         credits_res = kling_session.get(
             f"{kling3IO.KLING_API_BASE}/api/credits/me",
             params={"sessionUserId": user_id, "verify": 1, "refresh": 1, "_": int(time.time() * 1000)},
@@ -473,7 +473,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
       white-space: nowrap;
       max-width: 150px;
     }
-    .chip.gold b { color: var(--gold); }
     .chip .pulse {
       width: 7px; height: 7px; border-radius: 50%;
       background: var(--ok);
@@ -860,8 +859,12 @@ HTML_PAGE = r"""<!DOCTYPE html>
     .switch input:checked + .track { background: var(--gold-line); }
     .switch input:checked + .track::before { transform: translateX(17px); background: var(--gold-2); }
 
-    /* Generate — formun HEMEN altina yapisir, ustunde bosluk olusmaz */
-    .deck-footer { flex: 0 0 auto; padding-top: 8px; }
+    /* Generate — panelin EN DIBINE yapisir, altinda bosluk olusmaz */
+    .deck-footer {
+      flex: 0 0 auto;
+      margin-top: auto;
+      padding-top: 8px;
+    }
 
     .generate {
       width: 100%;
