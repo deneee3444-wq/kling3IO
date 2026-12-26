@@ -582,13 +582,15 @@ HTML_PAGE = r"""<!DOCTYPE html>
 
     .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 
+    /* Etiket satiri: sabit yukseklik yok, badge kesilmesin */
     .label-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
       min-width: 0;
-      height: 17px;
+      min-height: 20px;
+      overflow: visible;
     }
     .label-row > span:first-child {
       font-size: 10px;
@@ -596,17 +598,22 @@ HTML_PAGE = r"""<!DOCTYPE html>
       letter-spacing: 0.09em;
       text-transform: uppercase;
       color: var(--ink-2);
+      line-height: 1.2;
     }
 
+    /* Oval dikdortgen rozet: kenarlari kirpilmaz */
     .badge {
       font-family: var(--font-mono);
       font-size: 9.5px;
-      padding: 2px 8px;
+      line-height: 1.35;
+      padding: 3px 10px;
       border-radius: 99px;
       background: var(--gold-soft);
       border: 1px solid var(--gold-line);
       color: var(--gold);
       white-space: nowrap;
+      flex: 0 0 auto;
+      overflow: visible;
       transition: all var(--dur) var(--ease);
     }
     .badge.violet {
@@ -1265,6 +1272,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
       .panel-title { margin-bottom: 8px; }
       .panel-title h2 { font-size: 14px; }
       .deck-body { gap: 7px; }
+      .label-row { min-height: 19px; }
+      .badge { padding: 2px 9px; }
       .dropzone { min-height: 62px; }
       .dropzone .dz-icon { width: 19px; height: 19px; }
       textarea { height: 54px; min-height: 54px; max-height: 54px; font-size: 12px; }
