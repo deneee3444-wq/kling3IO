@@ -1,1604 +1,946 @@
-import json
+"""
+Sahne — Wan 3.0 video stüdyosu (tek dosyalık Flask uygulaması)
+
+Kurulum:
+    pip install "flask>=2.2.3" "requests>=2.31.0"
+
+Çalıştırma (kendi fal.ai anahtarınla: https://fal.ai/dashboard/keys):
+    macOS / Linux : export FAL_KEY="..." && python app.py
+    PowerShell    : $env:FAL_KEY="..." ; python app.py
+
+Sonra: http://127.0.0.1:5000
+Not: Üretimler ücretlidir ve fal.ai hesabından düşülür.
+"""
+
+import base64
+import os
 import threading
 import time
 import uuid
 from pathlib import Path
-from flask import Flask, jsonify, render_template_string, request, send_from_directory
 
-import kling3IO
+import requests
+from flask import Flask, Response, jsonify, request, send_from_directory
 
 app = Flask(__name__)
-BASE_DIR = Path(__file__).resolve().parent
+app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024
 
-# Runtime-only in-memory JSON store (no local JSON file on disk)
+BASE_DIR = Path(__file__).resolve().parent
+OUTPUT_DIR = BASE_DIR / "outputs"
+
+FAL_KEY = os.environ.get("FAL_KEY", "").strip()
+FAL_QUEUE_URL = os.environ.get("FAL_QUEUE_URL", "https://queue.fal.run").rstrip("/")
+MODEL_T2V = "alibaba/wan-3.0/text-to-video"
+MODEL_I2V = "alibaba/wan-3.0/image-to-video"
+
+# USD / saniye. fal.ai fiyatları değişebilir; güncelini model sayfasından kontrol et.
+RATES = {"480p": 0.05, "720p": 0.10, "1080p": 0.20}
+RATIOS = ("adaptive", "16:9", "9:16", "1:1", "4:3", "3:4")
+MIN_DURATION, MAX_DURATION = 2, 15
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+JOB_TIMEOUT = 30 * 60
+POLL_INTERVAL = 3
+
+# Görevler yalnızca bellekte tutulur; videolar outputs/ klasörüne kaydedilir.
 JOBS = {}
 JOBS_LOCK = threading.Lock()
 
 
-def update_job(job_id, **kwargs):
+# --------------------------------------------------------------------------- #
+# Görev yardımcıları
+# --------------------------------------------------------------------------- #
+def update_job(job_id, **changes):
     with JOBS_LOCK:
-        job = JOBS.get(job_id)
-        if not job:
-            return
-        job.update(kwargs)
+        if job_id in JOBS:
+            JOBS[job_id].update(changes)
 
 
 def append_log(job_id, message):
-    ts = time.strftime("%H:%M:%S")
+    line = f"[{time.strftime('%H:%M:%S')}] {message}"
     with JOBS_LOCK:
-        job = JOBS.get(job_id)
-        if not job:
-            return
-        job["logs"].append(f"[{ts}] {message}")
+        if job_id in JOBS:
+            JOBS[job_id]["logs"].append(line)
 
 
 def serialize_job(job):
-    payload = dict(job)
-    payload["logs"] = list(job["logs"])
-    if job["status"] in ("completed", "failed") and job.get("finished_at"):
-        payload["elapsed"] = int(job["finished_at"] - job["started_at"])
-    else:
-        payload["elapsed"] = int(time.time() - job["started_at"])
-
-    if job.get("poll_started_at"):
-        end_t = job.get("poll_finished_at") or time.time()
-        payload["poll_elapsed"] = int(end_t - job["poll_started_at"])
-    else:
-        payload["poll_elapsed"] = 0
-    return payload
+    data = dict(job)
+    data["logs"] = list(job["logs"])
+    data["elapsed"] = int((job["finished_at"] or time.time()) - job["created_at"])
+    return data
 
 
-def run_generation_job(
-    job_id,
-    prompt,
-    resolution,
-    duration,
-    ratio,
-    use_proxy,
-    start_file_data,
-    end_file_data,
-):
+def error_text(response):
+    """API hata gövdesini okunur tek satıra çevirir."""
     try:
-        kling3IO.PROXY_MODE = bool(use_proxy)
-        update_job(job_id, status="running", step="auth", step_label="Hesap & OTP aliniyor")
-        append_log(job_id, f"Proxy Mode: {'ACIK (socks5h -rotate)' if use_proxy else 'KAPALI'}")
+        body = response.json()
+        detail = body.get("detail") or body.get("error") or body
+        if isinstance(detail, list):
+            detail = "; ".join(str(d.get("msg", d)) if isinstance(d, dict) else str(d) for d in detail)
+    except (ValueError, AttributeError):
+        detail = response.text
+    return f"HTTP {response.status_code}: {str(detail)[:400]}"
 
-        ua, sec_ch_ua = kling3IO.random_chrome_profile()
-        device_id = kling3IO.secrets.token_hex(32)
-        fingerprint = kling3IO.secrets.token_hex(32)
 
-        mail_session = kling3IO.create_session()
-        kling_session = kling3IO.create_session()
-        kling3IO.init_kling_cookies(kling_session)
+def ensure_ok(response):
+    if not response.ok:
+        raise RuntimeError(error_text(response))
+    return response
 
-        headers = kling3IO.build_kling_headers(ua, sec_ch_ua)
-        tz_headers = kling3IO.build_kling_headers(
-            ua, sec_ch_ua, extra={"x-browser-time-zone": "Europe/Istanbul"}
-        )
 
-        # 1. Mail al
-        email = kling3IO.get_new_email(mail_session, ua)
-        update_job(job_id, email=email)
-        append_log(job_id, f"Mail olusturuldu: {email}")
+# --------------------------------------------------------------------------- #
+# Üretim
+# --------------------------------------------------------------------------- #
+def run_job(job_id, model, payload):
+    auth = {"Authorization": f"Key {FAL_KEY}"}
+    try:
+        update_job(job_id, status="running", step="submit")
+        append_log(job_id, f"İstek gönderiliyor: {model}")
 
-        # 2. OTP iste
-        otp_req = kling_session.post(
-            f"{kling3IO.KLING_API_BASE}/api/auth/otp/request",
-            headers=headers,
-            json={
-                "email": email,
-                "deviceId": device_id,
-                "locale": "en",
-                "browserRisk": {
-                    "fingerprint": fingerprint,
-                    "privateMode": "not_detected",
-                },
-            },
-            timeout=30,
-        )
-        if not otp_req.ok:
-            append_log(job_id, f"OTP yaniti ({otp_req.status_code}): {otp_req.text}")
-        otp_req.raise_for_status()
-        append_log(job_id, "OTP kodu istendi, gelen kutusu bekleniyor...")
+        # Gönderim bilerek tekrar denenmez: çift ücretlendirmeyi önler.
+        submitted = ensure_ok(
+            requests.post(f"{FAL_QUEUE_URL}/{model}", headers=auth, json=payload, timeout=120)
+        ).json()
+        status_url = submitted["status_url"]
+        response_url = submitted["response_url"]
+        update_job(job_id, request_id=submitted.get("request_id"), step="queue")
+        append_log(job_id, f"Kuyruğa alındı: {submitted.get('request_id')}")
 
-        # 3. OTP bekle
-        otp_code = kling3IO.wait_for_otp_code(mail_session, ua)
-        append_log(job_id, f"OTP kodu alindi: {otp_code}")
+        deadline = time.time() + JOB_TIMEOUT
+        failures = 0
+        last_state = None
+        while True:
+            if time.time() > deadline:
+                raise TimeoutError("Süre aşıldı. İşlemi fal.ai panelinden kontrol et.")
+            try:
+                res = requests.get(status_url, headers=auth, timeout=30)
+                if res.status_code == 429 or res.status_code >= 500:
+                    raise requests.RequestException(error_text(res))
+                status = ensure_ok(res).json()
+                failures = 0
+            except requests.RequestException as exc:
+                failures += 1
+                if failures >= 8:
+                    raise
+                append_log(job_id, f"Bağlantı sorunu, tekrar deneniyor ({failures}/8): {exc}")
+                time.sleep(POLL_INTERVAL)
+                continue
 
-        # 4. OTP dogrula
-        verify_res = kling_session.post(
-            f"{kling3IO.KLING_API_BASE}/api/auth/otp/verify",
-            headers=headers,
-            json={
-                "email": email,
-                "code": otp_code,
-                "redirectTo": f"{kling3IO.KLING_WEB_BASE}/?auth=success",
-            },
-            timeout=30,
-        )
-        verify_res.raise_for_status()
+            state = status.get("status")
+            if state != last_state:
+                last_state = state
+                if state == "IN_QUEUE":
+                    append_log(job_id, f"Sırada bekliyor (konum: {status.get('queue_position', '?')})")
+                elif state == "IN_PROGRESS":
+                    update_job(job_id, step="render")
+                    append_log(job_id, "Video oluşturuluyor")
+            if state == "COMPLETED":
+                if status.get("error"):
+                    raise RuntimeError(str(status["error"]))
+                break
+            time.sleep(POLL_INTERVAL)
 
-        # 5. Session & User ID
-        no_cache_headers = kling3IO.build_kling_headers(
-            ua,
-            sec_ch_ua,
-            content_type=None,
-            extra={"cache-control": "no-cache", "pragma": "no-cache"},
-        )
-        session_res = kling_session.get(
-            f"{kling3IO.KLING_API_BASE}/api/auth/session",
-            headers=no_cache_headers,
-            timeout=30,
-        )
-        session_res.raise_for_status()
-        user_id = session_res.json().get("data", {}).get("user", {}).get("id")
+        result = ensure_ok(requests.get(response_url, headers=auth, timeout=60)).json()
+        video_url = (result.get("video") or {}).get("url")
+        if not video_url:
+            raise RuntimeError("API video adresi döndürmedi.")
 
-        # 6. Kredi bilgisi
-        credits_res = kling_session.get(
-            f"{kling3IO.KLING_API_BASE}/api/credits/me",
-            params={"sessionUserId": user_id, "verify": 1, "refresh": 1, "_": int(time.time() * 1000)},
-            headers=tz_headers,
-            timeout=30,
-        )
-        credits_res.raise_for_status()
-        credits_val = credits_res.json().get("credits")
-        update_job(job_id, credits=credits_val)
-        append_log(job_id, f"Oturum acildi | Kredi: {credits_val}")
+        update_job(job_id, step="download", remote_url=video_url)
+        append_log(job_id, "Video indiriliyor")
+        OUTPUT_DIR.mkdir(exist_ok=True)
+        name = f"{job_id}.mp4"
+        partial = OUTPUT_DIR / f"{name}.part"
+        with requests.get(video_url, stream=True, timeout=180) as res:
+            ensure_ok(res)
+            with open(partial, "wb") as handle:
+                for chunk in res.iter_content(256 * 1024):
+                    handle.write(chunk)
+        partial.replace(OUTPUT_DIR / name)
 
-        # 7. Gorselleri yukle (yalnizca secilenler)
-        first_frame_url = None
-        last_frame_url = None
-        if start_file_data or end_file_data:
-            update_job(job_id, step="upload", step_label="Gorsel yukleniyor")
-            if start_file_data:
-                fname, ftype, fbytes = start_file_data
-                first_frame_url = kling3IO.upload_image(kling_session, headers, fname, ftype, fbytes)
-                append_log(job_id, f"Start frame yuklendi: {fname}")
-            if end_file_data:
-                fname, ftype, fbytes = end_file_data
-                last_frame_url = kling3IO.upload_image(kling_session, headers, fname, ftype, fbytes)
-                append_log(job_id, f"End frame yuklendi: {fname}")
-
-        # 8. Uretimi baslat
-        update_job(job_id, step="submit", step_label="Render baslatiliyor")
-        gen_payload = {
-            "variant": "standard",
-            "model": "w3.0-video",
-            "resolution": resolution,
-            "ratio": ratio,
-            "duration": int(duration),
-            "audio": True,
-            "prompt": prompt,
-        }
-        if first_frame_url:
-            gen_payload["first_frame"] = first_frame_url
-        if last_frame_url:
-            gen_payload["last_frame"] = last_frame_url
-
-        create_res = kling3IO.submit_wan30_generation(kling_session, ua, sec_ch_ua, gen_payload)
-        if create_res.get("error"):
-            raise RuntimeError(f"Olusturma hatasi: {create_res}")
-
-        task_id = create_res.get("taskId") or create_res.get("id")
-        update_job(
-            job_id,
-            task_id=task_id,
-            step="polling",
-            step_label="Video olusturuluyor",
-            poll_started_at=time.time(),
-        )
-        append_log(job_id, f"Task olusturuldu: {task_id} ({resolution}, {duration}sn, {ratio})")
-
-        # 9. Polling
-        final_task = kling3IO.poll_video_task(kling_session, tz_headers, task_id=task_id, poll_interval=5)
-        result_urls = final_task.get("resultUrls") or []
-        if not result_urls:
-            raise RuntimeError(f"Video sonucu bos dondu: {json.dumps(final_task, ensure_ascii=False)}")
-
-        update_job(
-            job_id,
-            step="download",
-            step_label="Video indiriliyor",
-            poll_finished_at=time.time(),
-            result_urls=result_urls,
-        )
-        append_log(job_id, f"Video hazir: {result_urls[0]}")
-
-        local_videos = []
-        for idx, u in enumerate(result_urls, start=1):
-            suffix = f"_{idx}" if len(result_urls) > 1 else ""
-            out_name = f"{task_id}{suffix}.mp4"
-            out_file = BASE_DIR / out_name
-            kling3IO.download_video(kling_session, ua, u, out_file)
-            local_videos.append(f"/videos/{out_name}")
-            append_log(job_id, f"Dosya indirildi: {out_name}")
-
-        try:
-            cr = kling_session.get(
-                f"{kling3IO.KLING_API_BASE}/api/credits/me",
-                params={"sessionUserId": user_id, "verify": 1, "refresh": 1, "_": int(time.time() * 1000)},
-                headers=tz_headers,
-                timeout=20,
-            )
-            if cr.ok:
-                update_job(job_id, credits=cr.json().get("credits"))
-        except Exception:
-            pass
-
-        update_job(
-            job_id,
-            status="completed",
-            step="done",
-            step_label="Tamamlandi",
-            finished_at=time.time(),
-            local_videos=local_videos,
-        )
-    except Exception as exc:
+        append_log(job_id, f"Hazır: outputs/{name}")
+        update_job(job_id, status="completed", step="done",
+                   video=f"/videos/{name}", finished_at=time.time())
+    except Exception as exc:  # iş parçacığında hata yutulmasın
         append_log(job_id, f"HATA: {exc}")
-        update_job(
-            job_id,
-            status="failed",
-            step="error",
-            step_label="Hata olustu",
-            finished_at=time.time(),
-            error=str(exc),
-        )
+        update_job(job_id, status="failed", error=str(exc), finished_at=time.time())
 
 
+def read_image(field):
+    """Yüklenen görseli doğrular ve data URI döndürür (yoksa None)."""
+    upload = request.files.get(field)
+    if not upload or not upload.filename:
+        return None
+    data = upload.read(MAX_IMAGE_BYTES + 1)
+    if len(data) > MAX_IMAGE_BYTES:
+        raise ValueError("Her görsel en fazla 10 MB olabilir.")
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        mime = "image/png"
+    elif data.startswith(b"\xff\xd8\xff"):
+        mime = "image/jpeg"
+    elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        mime = "image/webp"
+    else:
+        raise ValueError("Yalnızca PNG, JPG veya WEBP yükleyebilirsin.")
+    return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
+
+
+# --------------------------------------------------------------------------- #
+# Arayüz
+# --------------------------------------------------------------------------- #
 HTML_PAGE = r"""<!DOCTYPE html>
-<html lang="tr">
+<html lang="tr" data-theme="dark">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kling3 Studio — Wan 3.0</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
-  <style>
-    :root {
-      --bg-void: #05060a;
-      --bg-panel: rgba(13, 15, 22, 0.88);
-      --bg-card: rgba(19, 22, 32, 0.72);
-      --border-subtle: rgba(255, 255, 255, 0.08);
-      --border-strong: rgba(255, 255, 255, 0.16);
-      --text-primary: #f5f6fa;
-      --text-secondary: #98a1b5;
-      --text-muted: #5d6579;
-      --accent: #eab86c;
-      --accent-soft: rgba(234, 184, 108, 0.14);
-      --accent-glow: rgba(234, 184, 108, 0.28);
-      --indigo: #7280ff;
-      --success: #34d399;
-      --danger: #f87171;
-      --radius-lg: 18px;
-      --radius-md: 12px;
-      --radius-sm: 9px;
-      --font-display: 'Syne', sans-serif;
-      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-      --font-mono: 'JetBrains Mono', monospace;
-    }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-
-    html, body {
-      max-width: 100%;
-      overflow-x: hidden;
-      background-color: var(--bg-void);
-      color: var(--text-primary);
-      font-family: var(--font-sans);
-      -webkit-font-smoothing: antialiased;
-      line-height: 1.45;
-    }
-
-    body {
-      min-height: 100vh;
-      background-image:
-        radial-gradient(ellipse 65% 45% at 12% -5%, rgba(234, 184, 108, 0.10), transparent 60%),
-        radial-gradient(ellipse 55% 45% at 92% 0%, rgba(114, 128, 255, 0.10), transparent 60%),
-        linear-gradient(180deg, rgba(255,255,255,0.015) 0%, transparent 100%);
-    }
-
-    .shell {
-      max-width: 1460px;
-      margin: 0 auto;
-      padding: 12px 18px;
-      height: 100vh;
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    /* Topbar */
-    .topbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding-bottom: 10px;
-      border-bottom: 1px solid var(--border-subtle);
-      flex-shrink: 0;
-      flex-wrap: wrap;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .brand-mark {
-      width: 36px;
-      height: 36px;
-      border-radius: 10px;
-      background: linear-gradient(135deg, #f5ce8a 0%, #c88935 100%);
-      display: grid;
-      place-items: center;
-      color: #090a0e;
-      font-family: var(--font-display);
-      font-weight: 800;
-      font-size: 16px;
-      box-shadow: 0 6px 20px var(--accent-glow);
-    }
-
-    .brand-text h1 {
-      font-family: var(--font-display);
-      font-size: 18px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-      line-height: 1.1;
-    }
-
-    .brand-text span {
-      font-size: 11px;
-      color: var(--text-secondary);
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-    }
-
-    .top-right {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-      min-width: 0;
-      max-width: 100%;
-    }
-
-    .chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      padding: 6px 11px;
-      border-radius: 999px;
-      background: var(--bg-panel);
-      border: 1px solid var(--border-subtle);
-      font-size: 11.5px;
-      color: var(--text-secondary);
-      font-family: var(--font-mono);
-      max-width: 100%;
-      min-width: 0;
-      overflow: hidden;
-    }
-
-    .chip span:not(.dot) {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .chip .dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--success);
-      box-shadow: 0 0 8px var(--success);
-      flex-shrink: 0;
-    }
-
-    .chip.amber strong { color: var(--accent); font-weight: 600; }
-
-    /* Workspace Grid */
-    .studio-grid {
-      display: grid;
-      grid-template-columns: 390px minmax(0, 1fr);
-      gap: 14px;
-      flex: 1;
-      min-height: 0;
-    }
-
-    .panel {
-      background: var(--bg-panel);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-lg);
-      backdrop-filter: blur(20px);
-      padding: 14px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
-      min-height: 0;
-      min-width: 0;
-      max-width: 100%;
-      display: flex;
-      flex-direction: column;
-    }
-
-    .control-scroll {
-      overflow-y: auto;
-      padding-right: 2px;
-      display: flex;
-      flex-direction: column;
-      gap: 11px;
-      flex: 1;
-      min-height: 0;
-    }
-
-    .section-label {
-      font-size: 10.5px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--text-secondary);
-      margin-bottom: 6px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-
-    .mode-pill-badge {
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: var(--accent-soft);
-      color: var(--accent);
-      border: 1px solid rgba(234, 184, 108, 0.3);
-      text-transform: none;
-      letter-spacing: 0;
-    }
-
-    /* Frames */
-    .frames-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-    }
-
-    .dropzone {
-      position: relative;
-      border: 1px dashed var(--border-strong);
-      border-radius: var(--radius-md);
-      background: rgba(8, 10, 16, 0.7);
-      min-height: 82px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-      padding: 8px;
-      cursor: pointer;
-      overflow: hidden;
-      transition: border-color 0.2s ease, background 0.2s ease;
-    }
-
-    .dropzone:hover, .dropzone.dragover {
-      border-color: var(--accent);
-      background: rgba(234, 184, 108, 0.05);
-    }
-
-    .dropzone input[type="file"] { display: none; }
-
-    .dropzone-icon {
-      width: 26px;
-      height: 26px;
-      border-radius: 8px;
-      background: rgba(255, 255, 255, 0.05);
-      display: grid;
-      place-items: center;
-      color: var(--accent);
-      margin-bottom: 4px;
-      font-size: 14px;
-    }
-
-    .dropzone-title { font-size: 12px; font-weight: 600; color: var(--text-primary); }
-    .dropzone-sub { font-size: 10px; color: var(--text-muted); }
-
-    .dropzone img.preview-img {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
-
-    .preview-overlay {
-      position: absolute;
-      inset: auto 6px 6px 6px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      padding: 4px 8px;
-      border-radius: 7px;
-      background: rgba(6, 7, 11, 0.85);
-      backdrop-filter: blur(8px);
-      font-size: 10px;
-      font-family: var(--font-mono);
-      color: var(--text-primary);
-      z-index: 2;
-    }
-
-    .clear-img {
-      background: none;
-      border: 0;
-      color: var(--danger);
-      cursor: pointer;
-      font-size: 12px;
-      font-weight: 700;
-    }
-
-    /* Prompt */
-    textarea {
-      width: 100%;
-      min-height: 70px;
-      resize: vertical;
-      background: rgba(7, 9, 14, 0.9);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
-      color: var(--text-primary);
-      font-family: var(--font-sans);
-      font-size: 13px;
-      padding: 9px 11px;
-      outline: none;
-      transition: border-color 0.2s ease, box-shadow 0.2s ease;
-    }
-
-    textarea:focus {
-      border-color: rgba(234, 184, 108, 0.55);
-      box-shadow: 0 0 0 3px rgba(234, 184, 108, 0.12);
-    }
-
-    /* Pills */
-    .pill-row { display: flex; flex-wrap: wrap; gap: 6px; }
-
-    .pill {
-      appearance: none;
-      border: 1px solid var(--border-subtle);
-      background: rgba(9, 11, 17, 0.85);
-      color: var(--text-secondary);
-      font-family: var(--font-mono);
-      font-size: 11.5px;
-      font-weight: 500;
-      padding: 5px 10px;
-      border-radius: var(--radius-sm);
-      cursor: pointer;
-      transition: all 0.15s ease;
-    }
-
-    .pill:hover { border-color: var(--border-strong); color: var(--text-primary); }
-    .pill.active {
-      background: var(--accent-soft);
-      border-color: rgba(234, 184, 108, 0.5);
-      color: var(--accent);
-    }
-
-    .range-wrap {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      background: rgba(9, 11, 17, 0.85);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
-      padding: 7px 11px;
-    }
-
-    input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
-    .range-val {
-      font-family: var(--font-mono);
-      font-size: 12.5px;
-      font-weight: 600;
-      color: var(--accent);
-      min-width: 42px;
-      text-align: right;
-    }
-
-    .cost-badge { font-family: var(--font-mono); font-size: 11px; color: var(--accent); }
-
-    /* Proxy Switch */
-    .toggle-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 8px 11px;
-      background: rgba(9, 11, 17, 0.78);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
-    }
-
-    .toggle-info strong { display: block; font-size: 12.5px; font-weight: 600; }
-    .toggle-info span { font-size: 10.5px; color: var(--text-muted); font-family: var(--font-mono); }
-
-    .switch { position: relative; width: 42px; height: 22px; flex-shrink: 0; }
-    .switch input { opacity: 0; width: 0; height: 0; }
-    .slider {
-      position: absolute; inset: 0;
-      background: rgba(255, 255, 255, 0.14);
-      border-radius: 999px;
-      cursor: pointer;
-      transition: 0.2s;
-    }
-    .slider::before {
-      content: "";
-      position: absolute;
-      height: 16px; width: 16px;
-      left: 3px; bottom: 3px;
-      background: #fff;
-      border-radius: 50%;
-      transition: 0.2s;
-    }
-    .switch input:checked + .slider { background: var(--accent); }
-    .switch input:checked + .slider::before { transform: translateX(20px); background: #090a0f; }
-
-    .generate-btn {
-      width: 100%;
-      border: 0;
-      border-radius: var(--radius-md);
-      padding: 12px 16px;
-      background: linear-gradient(135deg, #f5ce8a 0%, #d4943a 100%);
-      color: #090a0e;
-      font-family: var(--font-display);
-      font-size: 14px;
-      font-weight: 700;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      box-shadow: 0 10px 26px rgba(234, 184, 108, 0.24);
-      transition: transform 0.15s ease, box-shadow 0.2s ease, opacity 0.2s ease;
-      margin-top: auto;
-    }
-    .generate-btn:hover:not(:disabled) {
-      transform: translateY(-1px);
-      box-shadow: 0 14px 32px rgba(234, 184, 108, 0.34);
-    }
-    .generate-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-
-    /* Right Panel Tabs */
-    .stage-tabs {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 10px;
-      flex-shrink: 0;
-      flex-wrap: wrap;
-    }
-
-    .tab-group {
-      display: inline-flex;
-      gap: 6px;
-      padding: 4px;
-      border-radius: 12px;
-      background: rgba(7, 8, 13, 0.85);
-      border: 1px solid var(--border-subtle);
-    }
-
-    .tab-btn {
-      appearance: none;
-      border: 0;
-      background: transparent;
-      color: var(--text-secondary);
-      font-family: var(--font-sans);
-      font-size: 12.5px;
-      font-weight: 600;
-      padding: 6px 14px;
-      border-radius: 8px;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      transition: all 0.18s ease;
-    }
-
-    .tab-btn.active {
-      background: var(--accent-soft);
-      color: var(--accent);
-      border: 1px solid rgba(234, 184, 108, 0.32);
-    }
-
-    .count-pill {
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      padding: 1px 6px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.08);
-      color: var(--text-primary);
-    }
-
-    .view-pane {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      flex: 1;
-      min-height: 0;
-      min-width: 0;
-    }
-
-    /* Cinema Screen */
-    .cinema-screen {
-      position: relative;
-      width: 100%;
-      flex: 1;
-      min-height: 190px;
-      border-radius: var(--radius-md);
-      background:
-        radial-gradient(circle at 50% 45%, rgba(234, 184, 108, 0.07), transparent 65%),
-        #040508;
-      border: 1px solid var(--border-subtle);
-      overflow: hidden;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .cinema-screen video {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      max-width: 100%;
-      max-height: 100%;
-      object-fit: contain;
-      background: #000;
-      display: block;
-    }
-
-    .empty-stage { text-align: center; padding: 20px; max-width: 420px; }
-    .empty-badge {
-      display: inline-block;
-      padding: 4px 10px;
-      border-radius: 999px;
-      border: 1px solid rgba(234, 184, 108, 0.3);
-      background: rgba(234, 184, 108, 0.08);
-      color: var(--accent);
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      margin-bottom: 10px;
-    }
-    .empty-stage h2 { font-family: var(--font-display); font-size: 20px; margin-bottom: 6px; }
-    .empty-stage p { font-size: 13px; color: var(--text-secondary); }
-
-    .loader-ring {
-      width: 42px; height: 42px;
-      border-radius: 50%;
-      border: 3px solid rgba(255, 255, 255, 0.1);
-      border-top-color: var(--accent);
-      animation: spin 0.9s linear infinite;
-      margin: 0 auto 12px;
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
-
-    /* Stepper */
-    .stepper {
-      display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 7px;
-      flex-shrink: 0;
-    }
-
-    .step-item {
-      padding: 7px 10px;
-      border-radius: var(--radius-sm);
-      background: rgba(8, 9, 14, 0.72);
-      border: 1px solid var(--border-subtle);
-      font-size: 11px;
-      color: var(--text-muted);
-    }
-    .step-item strong { display: block; font-family: var(--font-mono); font-size: 9.5px; opacity: 0.75; }
-    .step-item.active { border-color: rgba(234, 184, 108, 0.55); background: rgba(234, 184, 108, 0.08); color: var(--accent); }
-    .step-item.done { border-color: rgba(52, 211, 153, 0.35); color: var(--success); }
-    .step-item.error { border-color: rgba(248, 113, 113, 0.45); color: var(--danger); }
-
-    /* Bottom split: Task Cards + Live Log */
-    .bottom-dock {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-      height: 136px;
-      flex-shrink: 0;
-      min-width: 0;
-    }
-
-    .dock-box {
-      background: rgba(6, 7, 12, 0.85);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
-      padding: 9px 11px;
-      display: flex;
-      flex-direction: column;
-      min-height: 0;
-      min-width: 0;
-    }
-
-    .dock-scroll {
-      flex: 1;
-      overflow-y: auto;
-      overflow-x: hidden;
-      min-height: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    .console-box {
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      line-height: 1.45;
-      color: #a9b2c6;
-      overflow-wrap: anywhere;
-      word-break: break-word;
-    }
-    .console-line.err { color: var(--danger); }
-
-    /* Task Card */
-    .task-card {
-      padding: 8px 10px;
-      border-radius: var(--radius-sm);
-      background: var(--bg-card);
-      border: 1px solid var(--border-subtle);
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      cursor: pointer;
-      transition: border-color 0.15s ease;
-    }
-    .task-card:hover, .task-card.selected { border-color: rgba(234, 184, 108, 0.45); }
-
-    .task-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-
-    .meta-tags {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      flex-wrap: wrap;
-    }
-
-    .tag {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      padding: 2px 6px;
-      border-radius: 6px;
-      background: rgba(255, 255, 255, 0.06);
-      color: var(--text-secondary);
-    }
-    .tag.running { color: var(--accent); background: rgba(234, 184, 108, 0.12); }
-    .tag.completed { color: var(--success); background: rgba(52, 211, 153, 0.12); }
-    .tag.failed { color: var(--danger); background: rgba(248, 113, 113, 0.12); }
-
-    .task-prompt-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      min-width: 0;
-    }
-
-    .task-prompt {
-      font-size: 12px;
-      color: var(--text-primary);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      min-width: 0;
-      flex: 1;
-    }
-
-    .copy-btn {
-      appearance: none;
-      border: 1px solid var(--border-subtle);
-      background: rgba(255, 255, 255, 0.04);
-      color: var(--text-secondary);
-      font-family: var(--font-mono);
-      font-size: 10px;
-      padding: 3px 8px;
-      border-radius: 6px;
-      cursor: pointer;
-      flex-shrink: 0;
-      transition: all 0.15s ease;
-    }
-    .copy-btn:hover { border-color: var(--accent); color: var(--accent); }
-    .copy-btn.copied { border-color: var(--success); color: var(--success); }
-
-    /* Gallery View */
-    .gallery-grid {
-      flex: 1;
-      overflow-y: auto;
-      overflow-x: hidden;
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-      gap: 12px;
-      align-content: start;
-      min-height: 0;
-      padding-right: 2px;
-    }
-
-    .gallery-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-    }
-
-    .gallery-media {
-      position: relative;
-      width: 100%;
-      aspect-ratio: 16 / 9;
-      background: #000;
-    }
-
-    .gallery-media video {
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-      display: block;
-    }
-
-    .gallery-body {
-      padding: 10px 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .gallery-prompt {
-      font-size: 12.5px;
-      color: var(--text-primary);
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
-      overflow-wrap: anywhere;
-    }
-
-    .gallery-actions {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    .btn-ghost {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 5px 10px;
-      border-radius: 7px;
-      border: 1px solid rgba(234, 184, 108, 0.4);
-      background: rgba(234, 184, 108, 0.12);
-      color: var(--accent);
-      font-size: 11px;
-      font-weight: 600;
-      text-decoration: none;
-      cursor: pointer;
-    }
-    .btn-ghost:hover { background: rgba(234, 184, 108, 0.22); }
-
-    .hidden { display: none !important; }
-
-    @media (max-width: 1040px) {
-      .shell { height: auto; overflow-x: hidden; overflow-y: visible; padding: 12px; }
-      .studio-grid { grid-template-columns: minmax(0, 1fr); }
-      .cinema-screen { flex: none; aspect-ratio: 16 / 9; min-height: 210px; }
-      .bottom-dock { grid-template-columns: minmax(0, 1fr); height: auto; }
-      .dock-box { max-height: 150px; }
-      .stepper { grid-template-columns: repeat(2, 1fr); }
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sahne — Wan 3.0 Stüdyo</title>
+<script>
+  (function () {
+    var t;
+    try { t = localStorage.getItem("sahne-theme"); } catch (e) {}
+    if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0a0a0b; --surface: #121214; --raised: #1a1a1d; --line: #27272b; --line-2: #3a3a40;
+  --text: #f2f0eb; --muted: #98958e; --accent: #e8a15a; --accent-ink: #1a0f04;
+  --ok: #6fcf97; --bad: #ff7b72; --glow: rgba(232,161,90,.13);
+  --serif: "Instrument Serif", Georgia, serif;
+  --sans: "Manrope", system-ui, sans-serif;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg: #f4f2ed; --surface: #fdfcf9; --raised: #efece5; --line: #e2ded5; --line-2: #cbc6ba;
+  --text: #191815; --muted: #67635a; --accent: #9c5512; --accent-ink: #fff8ef;
+  --ok: #1d7a4a; --bad: #b3261e; --glow: rgba(156,85,18,.09);
+  color-scheme: light;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font: 500 14px/1.5 var(--sans); background: var(--bg); color: var(--text);
+  min-height: 100vh; -webkit-font-smoothing: antialiased; transition: background .3s, color .3s;
+  background-image: radial-gradient(ellipse 70% 45% at 65% -10%, var(--glow), transparent 70%);
+}
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+
+header {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  max-width: 1500px; margin: 0 auto; padding: 18px clamp(14px, 3vw, 36px);
+}
+.brand { font: 400 30px/1 var(--serif); letter-spacing: -.01em; white-space: nowrap; }
+.brand i { color: var(--accent); }
+.brand small { font: 600 10px var(--sans); letter-spacing: .24em; color: var(--muted); margin-left: 10px; text-transform: uppercase; }
+nav { display: flex; gap: 4px; }
+.tab { padding: 7px 14px; border-radius: 99px; color: var(--muted); font-weight: 600; }
+.tab[aria-pressed="true"] { background: var(--raised); color: var(--text); }
+.count { font-size: 11px; margin-left: 5px; opacity: .7; font-variant-numeric: tabular-nums; }
+.icon-btn { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; flex: none; }
+.icon-btn:hover { border-color: var(--line-2); background: var(--raised); }
+.icon-btn svg { width: 17px; height: 17px; }
+[data-theme="dark"] .moon, [data-theme="light"] .sun { display: none; }
+
+main { max-width: 1500px; margin: 0 auto; padding: 0 clamp(14px, 3vw, 36px) 40px; }
+.studio { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 24px; align-items: start; }
+.left { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+/* Sahne: her iki temada da karanlık salon */
+.screen {
+  position: relative; aspect-ratio: 16 / 9; max-height: 68vh; width: 100%;
+  background: #050506; color: #f2f0eb; border-radius: 18px; overflow: hidden;
+  display: grid; place-items: center; box-shadow: 0 30px 70px -35px rgba(0,0,0,.65);
+}
+.screen::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse 55% 60% at 50% 108%, rgba(232,161,90,.2), transparent 70%);
+}
+.screen video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.stage-msg { position: relative; text-align: center; padding: 16px 24px; max-width: 520px; }
+.stage-msg h1 { font: 400 clamp(24px, 3.6vw, 46px)/1.08 var(--serif); }
+.stage-msg p { color: #a5a29b; margin-top: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.stage-msg.error h1 { color: #ff7b72; }
+.beam { height: 2px; width: 180px; margin: 18px auto 0; background: #232326; overflow: hidden; border-radius: 2px; }
+.beam::after { content: ""; display: block; height: 100%; width: 40%; background: #e8a15a; animation: sweep 1.5s ease-in-out infinite; }
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+
+.meta { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; list-style: none; }
+.steps li { border-top: 2px solid var(--line); padding-top: 8px; font-size: 11.5px; color: var(--muted); }
+.steps li.done { border-color: var(--text); color: var(--text); }
+.steps li.active { border-color: var(--accent); color: var(--accent); }
+.steps li.error { border-color: var(--bad); color: var(--bad); }
+.timer { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+
+.link-btn { display: inline-flex; align-items: center; padding: 7px 13px; border-radius: 99px; border: 1px solid var(--line-2); font-size: 12px; font-weight: 600; text-decoration: none; color: var(--text); }
+.link-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+.dock { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; min-width: 0; }
+.dock .card { padding: 14px; height: 240px; display: flex; flex-direction: column; }
+h2 { font: 400 20px var(--serif); margin-bottom: 8px; }
+.scroll { overflow-y: auto; flex: 1; min-height: 0; }
+.job-row { display: flex; align-items: center; gap: 4px; }
+.del { flex: none; padding: 5px 9px; border-radius: 8px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.del:hover, .del.armed { color: var(--bad); background: var(--raised); }
+.job { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; text-align: left; padding: 9px 10px; border-radius: 10px; }
+.job:hover { background: var(--raised); }
+.job[aria-current="true"] { background: var(--raised); box-shadow: inset 2px 0 var(--accent); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; animation: blink 1.4s infinite; }
+.dot.completed { background: var(--ok); animation: none; }
+.dot.failed { background: var(--bad); animation: none; }
+@keyframes blink { 50% { opacity: .25; } }
+.job-text { min-width: 0; flex: 1; }
+.job-text b, .job-text span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.job-text b { font-weight: 600; font-size: 13px; }
+.job-text span { color: var(--muted); font-size: 11px; }
+.log { font: 11.5px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); overflow-wrap: anywhere; }
+.log .err { color: var(--bad); }
+.empty { color: var(--muted); font-size: 13px; }
+
+/* Kontrol paneli */
+form.card { padding: 18px; display: flex; flex-direction: column; gap: 20px; }
+.label { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; font-weight: 700; }
+.label em { font-style: normal; font-weight: 500; color: var(--muted); }
+.mini { color: var(--muted); font-size: 12px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.mini:hover { color: var(--accent); }
+textarea {
+  width: 100%; min-height: 108px; resize: vertical; padding: 12px 13px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--bg);
+}
+textarea:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--glow); }
+.frames { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.frame { position: relative; aspect-ratio: 4 / 3; }
+.drop {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; border: 1px dashed var(--line-2); border-radius: 12px; cursor: pointer; overflow: hidden;
+}
+.drop:hover, .drop.over, .drop:focus-within { border-color: var(--accent); background: var(--glow); }
+.drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.drop b { font: 400 18px var(--serif); }
+.drop span { color: var(--muted); font-size: 11px; }
+.drop img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.remove { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%; background: rgba(0,0,0,.72); color: #fff; z-index: 2; }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.seg label { flex: 1 1 auto; cursor: pointer; }
+.seg span { display: block; text-align: center; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); font-size: 12px; font-weight: 600; }
+.seg label:hover span { border-color: var(--line-2); color: var(--text); }
+.seg input:checked + span { background: var(--text); border-color: var(--text); color: var(--bg); }
+.seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; height: 24px; }
+.go {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%;
+  padding: 14px 18px; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 15px;
+}
+.go:hover:not(:disabled) { filter: brightness(1.08); }
+.go:disabled { opacity: .5; cursor: not-allowed; }
+.go small { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.notice { border: 1px solid var(--bad); color: var(--bad); border-radius: 12px; padding: 11px 13px; font-size: 12.5px; }
+
+/* Galeri */
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 18px; }
+.gallery .card { overflow: hidden; }
+.gallery video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; object-fit: contain; }
+.g-body { padding: 14px; }
+.g-body p { font: 400 18px/1.3 var(--serif); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.g-body .info { color: var(--muted); font-size: 11.5px; margin: 6px 0 12px; }
+.g-actions { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+
+.toast {
+  position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  width: max-content; max-width: calc(100vw - 28px); padding: 11px 18px; border-radius: 12px; z-index: 20;
+  background: var(--text); color: var(--bg); font-weight: 600; font-size: 13px; box-shadow: 0 10px 30px rgba(0,0,0,.3);
+}
+
+@media (max-width: 1040px) {
+  .studio { grid-template-columns: minmax(0, 1fr); }
+  .left { display: contents; }
+  .screen { order: 1; max-height: none; }
+  .meta { order: 2; }
+  .steps { order: 3; }
+  form.card { order: 4; }
+  .dock { order: 5; }
+  .studio { gap: 16px; }
+}
+@media (max-width: 640px) {
+  header { flex-wrap: wrap; }
+  .brand small { display: none; }
+  nav { order: 3; width: 100%; }
+  .tab { flex: 1; }
+  .screen { aspect-ratio: 4 / 3; border-radius: 14px; }
+  .dock { grid-template-columns: minmax(0, 1fr); }
+  .steps li { font-size: 10px; }
+  textarea { font-size: 16px; }
+  .go { padding: 16px 18px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
 </head>
 <body>
-  <div class="shell">
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-mark">K3</div>
-        <div class="brand-text">
-          <h1>Kling3 Studio</h1>
-          <span>Wan 3.0 Cinema Pipeline</span>
+<header>
+  <div class="brand">Sah<i>ne</i><small>Wan 3.0 Stüdyo</small></div>
+  <nav aria-label="Görünüm">
+    <button type="button" class="tab" data-view="studio" aria-pressed="true">Stüdyo</button>
+    <button type="button" class="tab" data-view="gallery" aria-pressed="false">Galeri<span class="count" id="galleryCount">0</span></button>
+  </nav>
+  <button type="button" class="icon-btn" id="themeBtn" aria-label="Açık / koyu tema">
+    <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M19 5l-1.4 1.4M6.4 17.6 5 19"/></svg>
+    <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/></svg>
+  </button>
+</header>
+
+<main>
+  <div class="studio" id="studioView">
+    <div class="left">
+      <div class="screen">
+        <div class="stage-msg" id="stageMsg" aria-live="polite">
+          <h1 id="stageTitle">Sahne senin.</h1>
+          <p id="stageSub">Bir an tarif et ya da ilk kareyi yükle; gerisini kamera halletsin.</p>
+          <div class="beam" id="beam" hidden></div>
         </div>
+        <video id="player" controls muted loop playsinline hidden></video>
       </div>
-
-      <div class="top-right">
-        <div class="chip"><span class="dot"></span><span id="emailBadge">Yeni oturum hazir</span></div>
-        <div class="chip amber">Kredi: <strong id="creditBadge">—</strong></div>
-        <div class="chip">Sure: <strong id="timerBadge">0s</strong></div>
+      <div class="meta">
+        <span class="timer" id="timer">Henüz üretim yok</span>
+        <a class="link-btn" id="download" download hidden>MP4 indir</a>
       </div>
-    </header>
+      <ol class="steps" id="steps">
+        <li data-step="submit">İstek</li>
+        <li data-step="queue">Kuyruk</li>
+        <li data-step="render">Render</li>
+        <li data-step="download">İndirme</li>
+        <li data-step="done">Hazır</li>
+      </ol>
+      <div class="dock">
+        <section class="card">
+          <h2>Görevler</h2>
+          <div class="scroll" id="jobList"><p class="empty">İlk üretimin burada görünecek.</p></div>
+        </section>
+        <section class="card">
+          <h2>Canlı günlük</h2>
+          <div class="scroll log" id="log" role="log">Bekleniyor…</div>
+        </section>
+      </div>
+    </div>
 
-    <main class="studio-grid">
-      <!-- Left Control Deck (Single Unified Tab) -->
-      <section class="panel">
-        <form id="genForm" class="control-scroll">
-          <div>
-            <div class="section-label">
-              <span>Referans Kareler</span>
-              <span class="mode-pill-badge" id="detectedModeBadge">Text to Video</span>
-            </div>
-            <div class="frames-grid">
-              <label class="dropzone" id="startDrop">
-                <input type="file" id="startInput" accept="image/*" />
-                <div class="dropzone-icon">+</div>
-                <div class="dropzone-title">Start Frame</div>
-                <div class="dropzone-sub">Opsiyonel</div>
-              </label>
-
-              <label class="dropzone" id="endDrop">
-                <input type="file" id="endInput" accept="image/*" />
-                <div class="dropzone-icon">+</div>
-                <div class="dropzone-title">End Frame</div>
-                <div class="dropzone-sub">Opsiyonel</div>
-              </label>
-            </div>
-          </div>
-
-          <div>
-            <div class="section-label">
-              <span>Sahne Promptu</span>
-              <button type="button" class="copy-btn" id="copyInputPrompt">Kopyala</button>
-            </div>
-            <textarea id="promptInput" placeholder="Sahneyi, hareketi ve kamerayi tarif et...">hello</textarea>
-          </div>
-
-          <div>
-            <div class="section-label">
-              <span>Cozunurluk</span>
-              <span class="cost-badge" id="costEstimate">42 kredi (6 sn x 7)</span>
-            </div>
-            <div class="pill-row" id="resPills">
-              <button type="button" class="pill active" data-res="480P">480P</button>
-              <button type="button" class="pill" data-res="720P">720P</button>
-              <button type="button" class="pill" data-res="1080P">1080P</button>
-            </div>
-          </div>
-
-          <div>
-            <div class="section-label"><span>Sure (Saniye)</span></div>
-            <div class="range-wrap">
-              <input type="range" id="durationSlider" min="2" max="15" value="6" />
-              <span class="range-val" id="durationVal">6 sn</span>
-            </div>
-          </div>
-
-          <div>
-            <div class="section-label"><span>En / Boy Orani</span></div>
-            <div class="pill-row" id="ratioPills">
-              <button type="button" class="pill active" data-ratio="adaptive">adaptive</button>
-              <button type="button" class="pill" data-ratio="16:9">16:9</button>
-              <button type="button" class="pill" data-ratio="9:16">9:16</button>
-              <button type="button" class="pill" data-ratio="1:1">1:1</button>
-              <button type="button" class="pill" data-ratio="4:3">4:3</button>
-              <button type="button" class="pill" data-ratio="3:4">3:4</button>
-            </div>
-          </div>
-
-          <div class="toggle-row">
-            <div class="toggle-info">
-              <strong>Webshare Proxy (-rotate)</strong>
-              <span>socks5h://p.webshare.io:80</span>
-            </div>
-            <label class="switch">
-              <input type="checkbox" id="proxyToggle" {{ 'checked' if proxy_default else '' }} />
-              <span class="slider"></span>
+    <form class="card" id="form">
+      <p class="notice" id="keyNotice" hidden>API anahtarı bulunamadı. <b>FAL_KEY</b> ortam değişkenini ayarlayıp uygulamayı yeniden başlat.</p>
+      <div>
+        <div class="label">
+          <label for="prompt">Sahne promptu</label>
+          <button type="button" class="mini" id="copyPrompt">Kopyala</button>
+        </div>
+        <textarea id="prompt" name="prompt" maxlength="5000" placeholder="Yağmurlu bir gecede neon ışıklı sokak, kamera yavaşça ileri kayıyor…"></textarea>
+      </div>
+      <div>
+        <div class="label">Referans kareler <em id="mode">Metinden video</em></div>
+        <div class="frames">
+          <div class="frame">
+            <label class="drop" data-slot="start_image">
+              <input class="sr" type="file" accept="image/png,image/jpeg,image/webp" aria-label="İlk kare yükle">
+              <b>İlk kare</b><span>Sürükle ya da seç</span>
             </label>
+            <button type="button" class="remove" aria-label="İlk kareyi kaldır" hidden>✕</button>
           </div>
-
-          <button type="submit" class="generate-btn" id="submitBtn">
-            <span>Sahneyi Olustur</span>
-          </button>
-        </form>
-      </section>
-
-      <!-- Right Stage & Gallery -->
-      <section class="panel">
-        <div class="stage-tabs">
-          <div class="tab-group" id="rightTabs">
-            <button type="button" class="tab-btn active" data-tab="stage">
-              Sahne & Gorevler <span class="count-pill" id="activeCount">0</span>
-            </button>
-            <button type="button" class="tab-btn" data-tab="gallery">
-              Galeri <span class="count-pill" id="galleryCount">0</span>
-            </button>
-          </div>
-          <a class="btn-ghost hidden" id="stageDownloadBtn" href="#" download>Secili MP4 Indir</a>
-        </div>
-
-        <!-- Stage View -->
-        <div class="view-pane" id="stageView">
-          <div class="cinema-screen">
-            <div class="empty-stage" id="emptyStage">
-              <div class="empty-badge">WAN 3.0 STANDARD</div>
-              <h2>Sinematik Video Sahnesi</h2>
-              <p>Gorsel yuklemeden yazarsan Text-to-Video, tek Start yuklersen Start Frame, ikisini de yuklersen Start + End calisir.</p>
-            </div>
-            <div class="empty-stage hidden" id="loadingStage">
-              <div class="loader-ring"></div>
-              <h2 id="loadingTitle">Hazirlaniyor...</h2>
-              <p id="loadingSub">Islem adimlari canli takip ediliyor.</p>
-            </div>
-            <video id="resultVideo" class="hidden" controls autoplay muted loop playsinline></video>
-          </div>
-
-          <div class="stepper">
-            <div class="step-item" data-step="auth"><strong>01</strong>Mail & OTP</div>
-            <div class="step-item" data-step="upload"><strong>02</strong>Gorsel</div>
-            <div class="step-item" data-step="submit"><strong>03</strong>Istek</div>
-            <div class="step-item" data-step="polling"><strong>04</strong>Render</div>
-            <div class="step-item" data-step="done"><strong>05</strong>Indirildi</div>
-          </div>
-
-          <div class="bottom-dock">
-            <div class="dock-box">
-              <div class="section-label" style="margin-bottom:4px;"><span>Gorev Kutulari</span></div>
-              <div class="dock-scroll" id="taskList"></div>
-            </div>
-            <div class="dock-box">
-              <div class="section-label" style="margin-bottom:4px;"><span>Canli Gunluk</span></div>
-              <div class="dock-scroll console-box" id="consoleBox">
-                <div>[hazir] Studyo baslatildi.</div>
-              </div>
-            </div>
+          <div class="frame">
+            <label class="drop" data-slot="end_image">
+              <input class="sr" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Son kare yükle">
+              <b>Son kare</b><span>İlk kare gerekir</span>
+            </label>
+            <button type="button" class="remove" aria-label="Son kareyi kaldır" hidden>✕</button>
           </div>
         </div>
-
-        <!-- Gallery View -->
-        <div class="view-pane hidden" id="galleryView">
-          <div class="gallery-grid" id="galleryGrid"></div>
+      </div>
+      <div>
+        <div class="label" id="resLabel">Çözünürlük</div>
+        <div class="seg" role="radiogroup" aria-labelledby="resLabel">
+          <label><input class="sr" type="radio" name="resolution" value="480p" checked><span>480p</span></label>
+          <label><input class="sr" type="radio" name="resolution" value="720p"><span>720p</span></label>
+          <label><input class="sr" type="radio" name="resolution" value="1080p"><span>1080p</span></label>
         </div>
-      </section>
-    </main>
+      </div>
+      <div>
+        <div class="label"><label for="duration">Süre</label><em id="durationOut">6 sn</em></div>
+        <input type="range" id="duration" name="duration" min="2" max="15" value="6">
+      </div>
+      <div>
+        <div class="label" id="ratioLabel">En / boy oranı</div>
+        <div class="seg" role="radiogroup" aria-labelledby="ratioLabel">
+          <label><input class="sr" type="radio" name="ratio" value="adaptive" checked><span>Oto</span></label>
+          <label><input class="sr" type="radio" name="ratio" value="16:9"><span>16:9</span></label>
+          <label><input class="sr" type="radio" name="ratio" value="9:16"><span>9:16</span></label>
+          <label><input class="sr" type="radio" name="ratio" value="1:1"><span>1:1</span></label>
+          <label><input class="sr" type="radio" name="ratio" value="4:3"><span>4:3</span></label>
+          <label><input class="sr" type="radio" name="ratio" value="3:4"><span>3:4</span></label>
+        </div>
+      </div>
+      <button type="submit" class="go" id="go"><span>Sahneyi oluştur</span><small id="cost">≈ $0.30</small></button>
+    </form>
   </div>
 
-  <script>
-    const state = {
-      resolution: "480P",
-      ratio: "adaptive",
-      duration: 6,
-      startFile: null,
-      endFile: null,
-      selectedJobId: null,
-      jobs: [],
-      pollTimer: null,
-    };
+  <div id="galleryView" hidden>
+    <p class="empty" id="galleryEmpty">Tamamlanan videolar burada listelenecek.</p>
+    <div class="gallery" id="gallery"></div>
+  </div>
+</main>
+<div class="toast" id="toast" role="alert" hidden></div>
 
-    const RATES = { "480P": 7, "720P": 13, "1080P": 25 };
-    const STEP_ORDER = ["auth", "upload", "submit", "polling", "download", "done"];
-    const el = (id) => document.getElementById(id);
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const form = $("form");
+const files = { start_image: null, end_image: null };
+const state = { jobs: [], selected: null, rates: { "480p": 0.05, "720p": 0.10, "1080p": 0.20 }, ready: true, sending: false, timer: null, ticket: 0 };
+const STEPS = ["submit", "queue", "render", "download", "done"];
+const TITLES = { submit: "İstek gönderiliyor", queue: "Sırada bekliyor", render: "Kare kare işleniyor", download: "Son dokunuşlar" };
+let toastTimer;
 
-    function escapeHtml(str) {
-      return String(str || "").replace(/[&<>"']/g, (c) => ({
-        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-      }[c]));
+function make(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function toast(message) {
+  $("toast").textContent = message;
+  $("toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $("toast").hidden = true; }, 3500);
+}
+
+async function copy(text) {
+  if (!text) return toast("Kopyalanacak metin yok.");
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("Prompt kopyalandı.");
+  } catch (e) {
+    toast("Tarayıcı kopyalamaya izin vermedi.");
+  }
+}
+
+$("themeBtn").addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("sahne-theme", next); } catch (e) {}
+});
+
+document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => {
+  document.querySelectorAll(".tab").forEach((t) => t.setAttribute("aria-pressed", String(t === tab)));
+  const gallery = tab.dataset.view === "gallery";
+  $("studioView").hidden = gallery;
+  $("galleryView").hidden = !gallery;
+  document.querySelectorAll("video").forEach((v) => v.pause());
+}));
+
+function refreshForm() {
+  const seconds = Number($("duration").value);
+  const resolution = form.elements.resolution.value;
+  $("durationOut").textContent = seconds + " sn";
+  $("cost").textContent = "≈ $" + (seconds * state.rates[resolution]).toFixed(2);
+  $("mode").textContent = files.end_image ? "İlk + son kare" : files.start_image ? "İlk kareden video" : "Metinden video";
+  $("go").disabled = !state.ready || state.sending;
+}
+form.addEventListener("input", refreshForm);
+
+const slots = {};
+document.querySelectorAll(".drop").forEach((drop) => {
+  const key = drop.dataset.slot;
+  const input = drop.querySelector("input");
+  const remove = drop.parentElement.querySelector(".remove");
+
+  function set(file) {
+    if (file && !["image/png", "image/jpeg", "image/webp"].includes(file.type)) return toast("Yalnızca PNG, JPG veya WEBP yükleyebilirsin.");
+    if (file && file.size > 10 * 1024 * 1024) return toast("Görsel en fazla 10 MB olabilir.");
+    const old = drop.querySelector("img");
+    if (old) { URL.revokeObjectURL(old.src); old.remove(); }
+    files[key] = file;
+    if (file) {
+      const img = make("img");
+      img.alt = file.name;
+      img.src = URL.createObjectURL(file);
+      drop.appendChild(img);
     }
+    input.value = "";
+    remove.hidden = !file;
+    refreshForm();
+  }
+  slots[key] = set;
 
-    async function copyText(text, btn) {
-      try {
-        await navigator.clipboard.writeText(text);
-        if (btn) {
-          const orig = btn.textContent;
-          btn.textContent = "Kopyalandi ✓";
-          btn.classList.add("copied");
-          setTimeout(() => {
-            btn.textContent = orig;
-            btn.classList.remove("copied");
-          }, 1400);
-        }
-      } catch (e) {}
+  input.addEventListener("change", () => { if (input.files[0]) set(input.files[0]); });
+  remove.addEventListener("click", () => set(null));
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (e) => {
+    e.preventDefault();
+    drop.classList.remove("over");
+    if (e.dataTransfer.files[0]) set(e.dataTransfer.files[0]);
+  });
+});
+["dragover", "drop"].forEach((type) => window.addEventListener(type, (e) => e.preventDefault()));
+
+$("copyPrompt").addEventListener("click", () => copy($("prompt").value.trim()));
+$("prompt").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit(); }
+});
+
+// İlk tık onay ister, ikinci tık siler.
+function deleteButton(id, label) {
+  const button = make("button", "del", label);
+  button.type = "button";
+  button.setAttribute("aria-label", "Görevi ve videosunu sil");
+  let armed;
+  const reset = () => { clearTimeout(armed); armed = null; button.textContent = label; button.classList.remove("armed"); };
+  button.addEventListener("click", async () => {
+    if (!armed) {
+      button.textContent = "Emin misin?";
+      button.classList.add("armed");
+      armed = setTimeout(reset, 3000);
+      return;
     }
-
-    el("copyInputPrompt").addEventListener("click", (e) => {
-      copyText(el("promptInput").value, e.currentTarget);
-    });
-
-    function updateDetectedMode() {
-      const hasStart = !!state.startFile;
-      const hasEnd = !!state.endFile;
-      let label = "Text to Video";
-      if (hasStart && hasEnd) label = "Start + End Frame";
-      else if (hasStart) label = "Start Frame";
-      else if (hasEnd) label = "End Frame";
-      el("detectedModeBadge").textContent = label;
+    reset();
+    button.disabled = true;
+    try {
+      const res = await fetch(`/api/jobs/${id}`, { method: "DELETE", headers: { "X-Requested-With": "sahne" } });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok && res.status !== 404) throw new Error(body.error || "Silinemedi.");
+      toast("Silindi.");
+      await sync();
+    } catch (err) {
+      toast(err.message);
+      button.disabled = false;
     }
+  });
+  return button;
+}
 
-    function updateCostEstimate() {
-      const rate = RATES[state.resolution] || 7;
-      el("costEstimate").textContent = `${state.duration * rate} kredi (${state.duration} sn x ${rate})`;
+function pruneDeleted(container) {
+  container.querySelectorAll("[data-id]").forEach((node) => {
+    if (state.jobs.some((j) => j.id === node.dataset.id)) return;
+    const video = node.querySelector("video");
+    if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
+    node.remove();
+  });
+}
+
+function resetStage() {
+  const player = $("player");
+  player.pause();
+  player.removeAttribute("src");
+  player.load();
+  player.hidden = true;
+  $("download").hidden = true;
+  $("beam").hidden = true;
+  $("stageMsg").hidden = false;
+  $("stageMsg").classList.remove("error");
+  $("stageTitle").textContent = "Sahne senin.";
+  $("stageSub").textContent = "Bir an tarif et ya da ilk kareyi yükle; gerisini kamera halletsin.";
+  $("timer").textContent = "Henüz üretim yok";
+  $("steps").querySelectorAll("li").forEach((li) => { li.className = ""; });
+  $("log").textContent = "Bekleniyor…";
+  delete $("log").dataset.signature;
+}
+
+function renderStage() {
+  const job = state.jobs.find((j) => j.id === state.selected);
+  if (!job) return resetStage();
+  const player = $("player");
+  const done = job.status === "completed";
+  const failed = job.status === "failed";
+
+  $("stageMsg").hidden = done;
+  $("stageMsg").classList.toggle("error", failed);
+  $("beam").hidden = failed || done;
+  player.hidden = !done;
+  $("download").hidden = !done;
+
+  if (done) {
+    if (player.getAttribute("src") !== job.video) {
+      player.src = job.video;
+      player.muted = true;
+      player.play().catch(() => {});
     }
+    $("download").href = job.video;
+  } else {
+    if (player.hasAttribute("src")) { player.pause(); player.removeAttribute("src"); player.load(); }
+    $("stageTitle").textContent = failed ? "Sahne çekilemedi" : (TITLES[job.step] || "Hazırlanıyor");
+    $("stageSub").textContent = failed ? job.error : job.prompt || "Görselden video oluşturuluyor";
+  }
 
-    el("resPills").addEventListener("click", (e) => {
-      const btn = e.target.closest(".pill");
-      if (!btn) return;
-      state.resolution = btn.dataset.res;
-      el("resPills").querySelectorAll(".pill").forEach((b) => b.classList.toggle("active", b === btn));
-      updateCostEstimate();
-    });
+  $("timer").textContent = `${job.resolution} · ${job.duration} sn · geçen süre ${job.elapsed} sn`;
 
-    el("ratioPills").addEventListener("click", (e) => {
-      const btn = e.target.closest(".pill");
-      if (!btn) return;
-      state.ratio = btn.dataset.ratio;
-      el("ratioPills").querySelectorAll(".pill").forEach((b) => b.classList.toggle("active", b === btn));
-    });
+  const current = STEPS.indexOf(job.step);
+  $("steps").querySelectorAll("li").forEach((li) => {
+    const i = STEPS.indexOf(li.dataset.step);
+    li.className = done || i < current ? "done" : i === current ? (failed ? "error" : "active") : "";
+  });
 
-    el("durationSlider").addEventListener("input", (e) => {
-      state.duration = Number(e.target.value);
-      el("durationVal").textContent = `${state.duration} sn`;
-      updateCostEstimate();
-    });
+  const log = $("log");
+  const signature = job.id + ":" + job.logs.length;
+  if (log.dataset.signature !== signature) {
+    log.dataset.signature = signature;
+    log.replaceChildren(...job.logs.map((line) => make("div", line.includes("HATA:") ? "err" : "", line)));
+    log.scrollTop = log.scrollHeight;
+  }
+}
 
-    el("rightTabs").addEventListener("click", (e) => {
-      const btn = e.target.closest(".tab-btn");
-      if (!btn) return;
-      const tab = btn.dataset.tab;
-      el("rightTabs").querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      el("stageView").classList.toggle("hidden", tab !== "stage");
-      el("galleryView").classList.toggle("hidden", tab !== "gallery");
-    });
-
-    function bindDropzone(dropId, inputId, stateKey) {
-      const drop = el(dropId);
-      const input = el(inputId);
-
-      const renderPreview = (file) => {
-        state[stateKey] = file;
-        updateDetectedMode();
-        drop.querySelectorAll("img.preview-img, .preview-overlay").forEach((n) => n.remove());
-        if (!file) return;
-        const img = document.createElement("img");
-        img.src = URL.createObjectURL(file);
-        img.className = "preview-img";
-        const overlay = document.createElement("div");
-        overlay.className = "preview-overlay";
-        overlay.innerHTML = `<span>${escapeHtml(file.name.slice(0, 14))}</span><button type="button" class="clear-img">✕</button>`;
-        overlay.querySelector(".clear-img").addEventListener("click", (ev) => {
-          ev.preventDefault();
-          ev.stopPropagation();
-          input.value = "";
-          renderPreview(null);
-        });
-        drop.appendChild(img);
-        drop.appendChild(overlay);
-      };
-
-      input.addEventListener("change", () => {
-        if (input.files && input.files[0]) renderPreview(input.files[0]);
-      });
-      drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("dragover"); });
-      drop.addEventListener("dragleave", () => drop.classList.remove("dragover"));
-      drop.addEventListener("drop", (e) => {
-        e.preventDefault();
-        drop.classList.remove("dragover");
-        if (e.dataTransfer.files && e.dataTransfer.files[0]) renderPreview(e.dataTransfer.files[0]);
-      });
+function renderJobs() {
+  const list = $("jobList");
+  pruneDeleted(list);
+  const empty = list.querySelector(".empty");
+  if (!state.jobs.length) {
+    if (!empty) list.append(make("p", "empty", "İlk üretimin burada görünecek."));
+    return;
+  }
+  if (empty) empty.remove();
+  // Satırlar yeniden yaratılmaz; odak ve kaydırma konumu korunur.
+  state.jobs.slice().reverse().forEach((job) => {
+    let row = list.querySelector(`[data-id="${job.id}"]`);
+    if (!row) {
+      row = make("div", "job-row");
+      row.dataset.id = job.id;
+      const pick = make("button", "job");
+      pick.type = "button";
+      const text = make("span", "job-text");
+      text.append(make("b", "", job.prompt || "Görselden video"), make("span"));
+      pick.append(make("i", "dot"), text);
+      pick.addEventListener("click", () => { state.selected = job.id; renderStage(); renderJobs(); });
+      row.append(pick, deleteButton(job.id, "Sil"));
+      list.prepend(row);
     }
+    const finished = job.status === "completed" || job.status === "failed";
+    const label = job.status === "completed" ? "Hazır" : job.status === "failed" ? "Başarısız" : "Sürüyor";
+    row.querySelector(".dot").className = "dot " + job.status;
+    row.querySelector(".job-text span").textContent = `${label} · ${job.mode} · ${job.resolution} · ${job.elapsed} sn`;
+    row.querySelector(".job").setAttribute("aria-current", String(job.id === state.selected));
+    row.querySelector(".del").hidden = !finished;
+  });
+}
 
-    bindDropzone("startDrop", "startInput", "startFile");
-    bindDropzone("endDrop", "endInput", "endFile");
+function renderGallery() {
+  const done = state.jobs.filter((j) => j.status === "completed");
+  $("galleryCount").textContent = done.length;
+  $("galleryEmpty").hidden = done.length > 0;
+  pruneDeleted($("gallery"));
+  // Yalnızca yeni videolar eklenir; oynayan video sıfırlanmaz.
+  done.slice().reverse().forEach((job) => {
+    if ($("gallery").querySelector(`[data-id="${job.id}"]`)) return;
+    const card = make("article", "card");
+    card.dataset.id = job.id;
+    const video = make("video");
+    video.src = job.video;
+    video.controls = true;
+    video.playsInline = true;
+    video.preload = "metadata";
+    const body = make("div", "g-body");
+    const actions = make("div", "g-actions");
+    const copyBtn = make("button", "mini", "Promptu kopyala");
+    copyBtn.type = "button";
+    copyBtn.addEventListener("click", () => copy(job.prompt));
+    const link = make("a", "link-btn", "MP4 indir");
+    link.href = job.video;
+    link.download = "";
+    actions.append(copyBtn, deleteButton(job.id, "Sil"), link);
+    body.append(
+      make("p", "", job.prompt || "Görselden video"),
+      make("div", "info", `${job.mode} · ${job.resolution} · ${job.duration} sn · ${job.ratio}`),
+      actions
+    );
+    card.append(video, body);
+    $("gallery").prepend(card);
+  });
+}
 
-    function updateStepper(currentStep, status) {
-      const idx = STEP_ORDER.indexOf(currentStep);
-      document.querySelectorAll(".step-item").forEach((item) => {
-        const sIdx = STEP_ORDER.indexOf(item.dataset.step);
-        item.classList.remove("active", "done", "error");
-        if (status === "failed" && sIdx === idx) item.classList.add("error");
-        else if (status === "completed" || (idx > -1 && sIdx < idx)) item.classList.add("done");
-        else if (sIdx === idx) item.classList.add("active");
-      });
-    }
+async function sync() {
+  clearTimeout(state.timer);
+  let again = false;
+  const ticket = ++state.ticket;
+  try {
+    const res = await fetch("/api/jobs", { cache: "no-store" });
+    if (!res.ok) throw new Error(res.status);
+    const jobs = (await res.json()).jobs;
+    if (ticket !== state.ticket) return;
+    state.jobs = jobs;
+    if (!state.jobs.some((j) => j.id === state.selected)) state.selected = state.jobs[0] ? state.jobs[0].id : null;
+    renderStage();
+    renderJobs();
+    renderGallery();
+    again = state.jobs.some((j) => j.status === "running" || j.status === "queued");
+  } catch (e) {
+    again = true;
+  }
+  clearTimeout(state.timer);
+  if (again) state.timer = setTimeout(sync, 1500);
+}
 
-    function renderSelectedJob(job) {
-      if (!job) return;
-      if (job.email) el("emailBadge").textContent = job.email;
-      if (job.credits !== null && job.credits !== undefined) el("creditBadge").textContent = job.credits;
-      el("timerBadge").textContent = `${job.elapsed || 0}s`;
-      updateStepper(job.step, job.status);
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!state.ready || state.sending) return;
+  if (!files.start_image && !$("prompt").value.trim()) { $("prompt").focus(); return toast("Önce bir prompt yaz ya da ilk kare yükle."); }
+  if (files.end_image && !files.start_image) return toast("Son kare için ilk kare de gerekli.");
 
-      const box = el("consoleBox");
-      box.innerHTML = (job.logs || []).map((line) => {
-        const isErr = line.includes("HATA:");
-        return `<div class="console-line ${isErr ? "err" : ""}">${escapeHtml(line)}</div>`;
-      }).join("") || "<div>[hazir] Bekleniyor...</div>";
-      box.scrollTop = box.scrollHeight;
+  const data = new FormData(form);
+  data.set("prompt", $("prompt").value.trim());
+  Object.entries(files).forEach(([key, file]) => { if (file) data.set(key, file); });
 
-      const vid = el("resultVideo");
-      if (job.status === "completed" && job.local_videos && job.local_videos[0]) {
-        el("emptyStage").classList.add("hidden");
-        el("loadingStage").classList.add("hidden");
-        const targetSrc = job.local_videos[0];
-        if (vid.getAttribute("data-src") !== targetSrc) {
-          vid.setAttribute("data-src", targetSrc);
-          vid.muted = true;
-          vid.controls = true;
-          vid.src = targetSrc;
-          vid.load();
-          vid.play().catch(() => {});
-        }
-        vid.classList.remove("hidden");
-        el("stageDownloadBtn").href = targetSrc;
-        el("stageDownloadBtn").classList.remove("hidden");
-      } else if (job.status === "failed") {
-        vid.classList.add("hidden");
-        el("stageDownloadBtn").classList.add("hidden");
-        el("emptyStage").classList.add("hidden");
-        el("loadingStage").classList.remove("hidden");
-        el("loadingTitle").textContent = "Islem Basarisiz";
-        el("loadingSub").textContent = job.error || "Bilinmeyen hata";
-      } else {
-        vid.classList.add("hidden");
-        el("stageDownloadBtn").classList.add("hidden");
-        el("emptyStage").classList.add("hidden");
-        el("loadingStage").classList.remove("hidden");
-        el("loadingTitle").textContent = job.step_label || "Isleniyor...";
-        el("loadingSub").textContent = job.step === "polling"
-          ? `Sunucu render ediyor... (${job.poll_elapsed || 0} sn)`
-          : "Islem adimlari canli takip ediliyor.";
-      }
-    }
+  state.sending = true;
+  refreshForm();
+  try {
+    const res = await fetch("/api/generate", { method: "POST", headers: { "X-Requested-With": "sahne" }, body: data });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || "İstek başlatılamadı.");
+    state.selected = body.job_id;
+    await sync();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    state.sending = false;
+    refreshForm();
+  }
+});
 
-    function renderTaskCards(jobs) {
-      const list = el("taskList");
-      if (!jobs.length) {
-        list.innerHTML = `<div style="font-size:11.5px;color:var(--text-muted);padding:4px;">Henuz gorev yok.</div>`;
-        return;
-      }
-      list.innerHTML = jobs.map((j) => `
-        <div class="task-card ${j.id === state.selectedJobId ? "selected" : ""}" data-job-id="${j.id}">
-          <div class="task-top">
-            <div class="meta-tags">
-              <span class="tag ${j.status}">${j.status}</span>
-              <span class="tag">${escapeHtml(j.mode_label)}</span>
-              <span class="tag">${escapeHtml(j.resolution)}</span>
-              <span class="tag">${j.duration}sn</span>
-              <span class="tag">${j.elapsed || 0}s</span>
-            </div>
-            <button type="button" class="copy-btn" data-copy-id="${j.id}">Kopyala</button>
-          </div>
-          <div class="task-prompt-row">
-            <div class="task-prompt" title="${escapeHtml(j.prompt)}">${escapeHtml(j.prompt)}</div>
-          </div>
-        </div>
-      `).join("");
-
-      list.querySelectorAll(".task-card").forEach((card) => {
-        card.addEventListener("click", (e) => {
-          if (e.target.closest(".copy-btn")) return;
-          state.selectedJobId = card.dataset.jobId;
-          const job = state.jobs.find((x) => x.id === state.selectedJobId);
-          renderSelectedJob(job);
-          renderTaskCards(state.jobs);
-        });
-      });
-
-      list.querySelectorAll(".copy-btn").forEach((btn) => {
-        btn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          const job = state.jobs.find((x) => x.id === btn.dataset.copyId);
-          if (job) copyText(job.prompt, btn);
-        });
-      });
-    }
-
-    function renderGallery(jobs) {
-      const done = jobs.filter((j) => j.status === "completed" && j.local_videos && j.local_videos.length);
-      el("galleryCount").textContent = String(done.length);
-      const grid = el("galleryGrid");
-      if (!done.length) {
-        grid.innerHTML = `<div style="font-size:13px;color:var(--text-muted);padding:16px;">Tamamlanan videolar burada listelenecek.</div>`;
-        return;
-      }
-      grid.innerHTML = done.map((j) => `
-        <article class="gallery-card">
-          <div class="gallery-media">
-            <video src="${j.local_videos[0]}" controls muted loop playsinline preload="metadata"></video>
-          </div>
-          <div class="gallery-body">
-            <div class="meta-tags">
-              <span class="tag completed">${escapeHtml(j.resolution)}</span>
-              <span class="tag">${j.duration} sn</span>
-              <span class="tag">${escapeHtml(j.ratio)}</span>
-              <span class="tag">${escapeHtml(j.mode_label)}</span>
-            </div>
-            <div class="gallery-prompt" title="${escapeHtml(j.prompt)}">${escapeHtml(j.prompt)}</div>
-            <div class="gallery-actions">
-              <button type="button" class="copy-btn" data-gallery-copy="${j.id}">Prompt Kopyala</button>
-              <a class="btn-ghost" href="${j.local_videos[0]}" download>MP4 Indir</a>
-            </div>
-          </div>
-        </article>
-      `).join("");
-
-      grid.querySelectorAll("[data-gallery-copy]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const job = state.jobs.find((x) => x.id === btn.dataset.galleryCopy);
-          if (job) copyText(job.prompt, btn);
-        });
-      });
-    }
-
-    async function syncJobs() {
-      try {
-        const res = await fetch("/api/jobs");
-        const data = await res.json();
-        const jobs = data.jobs || [];
-        state.jobs = jobs;
-
-        const activeJobs = jobs.filter((j) => j.status === "running" || j.status === "queued");
-        el("activeCount").textContent = String(activeJobs.length);
-
-        if (!state.selectedJobId && jobs.length) {
-          state.selectedJobId = (activeJobs[0] || jobs[0]).id;
-        }
-        const selected = jobs.find((j) => j.id === state.selectedJobId) || jobs[0];
-        if (selected) {
-          state.selectedJobId = selected.id;
-          renderSelectedJob(selected);
-        }
-
-        renderTaskCards(jobs);
-        renderGallery(jobs);
-
-        if (!activeJobs.length && state.pollTimer) {
-          clearInterval(state.pollTimer);
-          state.pollTimer = null;
-        }
-      } catch (err) {
-        console.error(err);
-      }
-    }
-
-    function ensurePolling() {
-      if (!state.pollTimer) {
-        state.pollTimer = setInterval(syncJobs, 1500);
-      }
-    }
-
-    el("genForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const fd = new FormData();
-      fd.append("prompt", el("promptInput").value.trim() || "hello");
-      fd.append("resolution", state.resolution);
-      fd.append("duration", String(state.duration));
-      fd.append("ratio", state.ratio);
-      fd.append("proxy_mode", el("proxyToggle").checked ? "1" : "0");
-      if (state.startFile) fd.append("start_image", state.startFile);
-      if (state.endFile) fd.append("end_image", state.endFile);
-
-      const res = await fetch("/api/generate", { method: "POST", body: fd });
-      const data = await res.json();
-      if (!res.ok) {
-        alert(data.error || "Istek baslatilamadi.");
-        return;
-      }
-      state.selectedJobId = data.job_id;
-      await syncJobs();
-      ensurePolling();
-    });
-
-    // Hydrate runtime state immediately on page load / refresh
-    window.addEventListener("DOMContentLoaded", async () => {
-      await syncJobs();
-      if (state.jobs.some((j) => j.status === "running" || j.status === "queued")) {
-        ensurePolling();
-      }
-    });
-  </script>
+(async function init() {
+  try {
+    const config = await (await fetch("/api/config")).json();
+    state.rates = config.rates;
+    state.ready = config.ready;
+    $("keyNotice").hidden = config.ready;
+  } catch (e) {
+    toast("Sunucuya ulaşılamadı.");
+  }
+  refreshForm();
+  sync();
+})();
+</script>
 </body>
 </html>
 """
 
 
+# --------------------------------------------------------------------------- #
+# Rotalar
+# --------------------------------------------------------------------------- #
 @app.route("/")
 def index():
-    return render_template_string(HTML_PAGE, proxy_default=kling3IO.PROXY_MODE)
+    return Response(HTML_PAGE, mimetype="text/html")
+
+
+@app.route("/api/config")
+def api_config():
+    return jsonify({"ready": bool(FAL_KEY), "rates": RATES})
 
 
 @app.route("/api/generate", methods=["POST"])
 def api_generate():
-    prompt = (request.form.get("prompt") or "hello").strip()
-    resolution = request.form.get("resolution", "480P")
-    duration = int(request.form.get("duration", 6))
+    # Başka sitelerin senin adına (ücretli) istek göndermesini engeller.
+    if request.headers.get("X-Requested-With") != "sahne":
+        return jsonify({"error": "Geçersiz istek."}), 403
+    if not FAL_KEY:
+        return jsonify({"error": "FAL_KEY ortam değişkeni ayarlı değil."}), 400
+
+    prompt = request.form.get("prompt", "").strip()[:5000]
+    resolution = request.form.get("resolution", "480p")
     ratio = request.form.get("ratio", "adaptive")
-    use_proxy = request.form.get("proxy_mode", "1") == "1"
+    try:
+        duration = int(request.form.get("duration", "6"))
+        start = read_image("start_image")
+        end = read_image("end_image")
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
 
-    start_file_data = None
-    if "start_image" in request.files and request.files["start_image"].filename:
-        f = request.files["start_image"]
-        start_file_data = (f.filename, f.mimetype or "image/png", f.read())
+    if resolution not in RATES or ratio not in RATIOS:
+        return jsonify({"error": "Geçersiz çözünürlük ya da oran."}), 400
+    if not MIN_DURATION <= duration <= MAX_DURATION:
+        return jsonify({"error": f"Süre {MIN_DURATION}-{MAX_DURATION} saniye olmalı."}), 400
+    if end and not start:
+        return jsonify({"error": "Son kare için ilk kare de gerekli."}), 400
+    if not prompt and not start:
+        return jsonify({"error": "Prompt yaz ya da ilk kare yükle."}), 400
 
-    end_file_data = None
-    if "end_image" in request.files and request.files["end_image"].filename:
-        f = request.files["end_image"]
-        end_file_data = (f.filename, f.mimetype or "image/png", f.read())
+    payload = {"resolution": resolution, "aspect_ratio": ratio, "duration": duration, "audio": True}
+    if prompt:
+        payload["prompt"] = prompt
+    if start:
+        payload["start_image_url"] = start
+    if end:
+        payload["end_image_url"] = end
 
-    if start_file_data and end_file_data:
-        mode_label = "Start + End"
-    elif start_file_data:
-        mode_label = "Start Frame"
-    elif end_file_data:
-        mode_label = "End Frame"
-    else:
-        mode_label = "Text to Video"
-
-    job_id = str(uuid.uuid4())
+    job_id = uuid.uuid4().hex
     with JOBS_LOCK:
         JOBS[job_id] = {
             "id": job_id,
             "status": "queued",
-            "step": "auth",
-            "step_label": "Baslatiliyor...",
-            "mode_label": mode_label,
+            "step": "submit",
+            "mode": "İlk + son kare" if end else "İlk kare" if start else "Metin",
             "prompt": prompt,
             "resolution": resolution,
             "duration": duration,
             "ratio": ratio,
             "created_at": time.time(),
-            "started_at": time.time(),
             "finished_at": None,
-            "poll_started_at": None,
-            "poll_finished_at": None,
-            "email": None,
-            "credits": None,
-            "task_id": None,
-            "result_urls": [],
-            "local_videos": [],
+            "request_id": None,
+            "remote_url": None,
+            "video": None,
             "logs": [],
             "error": None,
         }
-
-    t = threading.Thread(
-        target=run_generation_job,
-        args=(
-            job_id,
-            prompt,
-            resolution,
-            duration,
-            ratio,
-            use_proxy,
-            start_file_data,
-            end_file_data,
-        ),
-        daemon=True,
-    )
-    t.start()
+    threading.Thread(
+        target=run_job, args=(job_id, MODEL_I2V if start else MODEL_T2V, payload), daemon=True
+    ).start()
     return jsonify({"job_id": job_id})
 
 
 @app.route("/api/jobs")
-def api_jobs_list():
+def api_jobs():
     with JOBS_LOCK:
-        items = [serialize_job(j) for j in JOBS.values()]
-    items.sort(key=lambda x: x["created_at"], reverse=True)
-    return jsonify({"jobs": items})
+        jobs = [serialize_job(job) for job in JOBS.values()]
+    jobs.sort(key=lambda j: j["created_at"], reverse=True)
+    return jsonify({"jobs": jobs})
 
 
 @app.route("/api/jobs/<job_id>")
-def api_job_status(job_id):
+def api_job(job_id):
     with JOBS_LOCK:
         job = JOBS.get(job_id)
         if not job:
-            return jsonify({"error": "Job bulunamadi"}), 404
+            return jsonify({"error": "Görev bulunamadı."}), 404
         return jsonify(serialize_job(job))
+
+
+@app.route("/api/jobs/<job_id>", methods=["DELETE"])
+def api_job_delete(job_id):
+    if request.headers.get("X-Requested-With") != "sahne":
+        return jsonify({"error": "Geçersiz istek."}), 403
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if not job:
+            return jsonify({"error": "Görev bulunamadı."}), 404
+        # Süren üretim silinirse fal.ai tarafında yine ücretlendirilir ve sonucu kaybolur.
+        if job["status"] in ("queued", "running"):
+            return jsonify({"error": "Süren görev bitmeden silinemez."}), 409
+        try:
+            for name in (f"{job_id}.mp4", f"{job_id}.mp4.part"):
+                (OUTPUT_DIR / name).unlink(missing_ok=True)
+        except OSError:
+            return jsonify({"error": "Dosya silinemedi; başka bir programda açık olabilir."}), 500
+        del JOBS[job_id]
+    return jsonify({"deleted": job_id})
 
 
 @app.route("/videos/<path:filename>")
 def serve_video(filename):
-    return send_from_directory(BASE_DIR, filename)
+    return send_from_directory(OUTPUT_DIR, filename)
+
+
+@app.errorhandler(413)
+def too_large(_error):
+    return jsonify({"error": "Yükleme çok büyük (en fazla 25 MB)."}), 413
 
 
 if __name__ == "__main__":
