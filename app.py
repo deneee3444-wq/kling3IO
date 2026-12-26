@@ -1,4 +1,5 @@
 import json
+import os
 import threading
 import time
 import uuid
@@ -10,7 +11,7 @@ import kling3IO
 app = Flask(__name__)
 BASE_DIR = Path(__file__).resolve().parent
 
-# Runtime-only in-memory JSON store (no local JSON file on disk)
+# Runtime-only in-memory store (no local JSON file on disk)
 JOBS = {}
 JOBS_LOCK = threading.Lock()
 
@@ -245,6 +246,20 @@ def run_generation_job(
         )
 
 
+def delete_job_assets(job):
+    """Job'a ait indirilmis mp4 dosyalarini diskten sil."""
+    for rel in job.get("local_videos") or []:
+        name = rel.split("/")[-1]
+        if not name or ".." in name or "/" in name:
+            continue
+        target = BASE_DIR / name
+        try:
+            if target.is_file():
+                os.remove(target)
+        except OSError:
+            pass
+
+
 HTML_PAGE = r"""<!DOCTYPE html>
 <html lang="tr" data-theme="dark">
 <head>
@@ -253,7 +268,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   <meta name="color-scheme" content="dark light" />
   <title>Kling3 Studio · Wan 3.0</title>
 
-  <!-- Inline SVG favicon (same mark as the app icon) -->
+  <!-- Inline SVG favicon (same artwork as the app icon) -->
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23f7d9a0'/%3E%3Cstop offset='1' stop-color='%23b8772a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='2' y='2' width='60' height='60' rx='16' fill='url(%23g)'/%3E%3Cpath d='M25 18v28M25 32l17-14M25 32l17 14' stroke='%230a0b10' stroke-width='5.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Ccircle cx='47' cy='20' r='3.2' fill='%230a0b10'/%3E%3C/svg%3E" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -287,7 +302,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
       --ink: #f2f4f9;
       --ink-2: #9aa3b7;
       --ink-3: #5c6579;
-      --gold: #e8b大堂;
       --gold: #e8b96a;
       --gold-2: #f7d9a0;
       --gold-soft: rgba(232, 185, 106, 0.13);
@@ -356,7 +370,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
       transition: background-color 0.35s var(--ease), color 0.35s var(--ease);
     }
 
-    /* subtle film grain */
     body::after {
       content: "";
       position: fixed;
@@ -367,7 +380,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
     }
 
-    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 99px; }
     ::-webkit-scrollbar-thumb:hover { background: var(--gold-line); }
@@ -377,12 +390,12 @@ HTML_PAGE = r"""<!DOCTYPE html>
       width: 100%;
       max-width: 1560px;
       margin: 0 auto;
-      padding: 14px 20px 16px;
+      padding: 12px 18px 14px;
       height: 100vh;
       height: 100dvh;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 11px;
       overflow: hidden;
     }
 
@@ -392,17 +405,18 @@ HTML_PAGE = r"""<!DOCTYPE html>
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      padding-bottom: 12px;
+      gap: 14px;
+      padding-bottom: 11px;
       border-bottom: 1px solid var(--hairline);
+      position: relative;
     }
 
-    .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
 
     .brand-mark {
-      width: 40px; height: 40px;
-      flex: 0 0 40px;
-      border-radius: 12px;
+      width: 38px; height: 38px;
+      flex: 0 0 38px;
+      border-radius: 11px;
       display: grid; place-items: center;
       box-shadow: 0 8px 24px var(--gold-soft);
       overflow: hidden;
@@ -412,27 +426,34 @@ HTML_PAGE = r"""<!DOCTYPE html>
     .brand-text { min-width: 0; }
     .brand-text h1 {
       font-family: var(--font-display);
-      font-size: 20px;
+      font-size: 19px;
       font-weight: 700;
       letter-spacing: -0.015em;
       line-height: 1.15;
       white-space: nowrap;
     }
     .brand-text .eyebrow {
-      font-size: 10.5px;
+      font-size: 10px;
       letter-spacing: 0.16em;
       text-transform: uppercase;
       color: var(--ink-3);
       font-family: var(--font-mono);
     }
 
-    .top-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .top-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      margin-left: auto;
+      padding-right: 48px; /* tema düğmesi için yer aç */
+    }
 
     .chip {
       display: inline-flex;
       align-items: center;
       gap: 7px;
-      padding: 7px 12px;
+      padding: 6px 11px;
       border-radius: 999px;
       background: var(--surface);
       border: 1px solid var(--hairline);
@@ -467,10 +488,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
     }
 
     .icon-btn {
-      width: 38px; height: 38px;
-      flex: 0 0 38px;
+      width: 36px; height: 36px;
+      flex: 0 0 36px;
       display: grid; place-items: center;
-      border-radius: 11px;
+      border-radius: 10px;
       border: 1px solid var(--hairline);
       background: var(--surface);
       color: var(--ink-2);
@@ -483,18 +504,29 @@ HTML_PAGE = r"""<!DOCTYPE html>
       background: var(--gold-soft);
       transform: translateY(-1px);
     }
-    .icon-btn svg { width: 17px; height: 17px; }
+    .icon-btn svg { width: 16px; height: 16px; }
     .icon-btn .sun { display: none; }
     html[data-theme="light"] .icon-btn .sun { display: block; }
     html[data-theme="light"] .icon-btn .moon { display: none; }
+
+    /* Tema düğmesi: sağ üst köşe, marka ikonuyla aynı hizada */
+    .icon-btn.theme-fixed {
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 38px;
+      height: 38px;
+      flex: 0 0 38px;
+      border-radius: 11px;
+    }
 
     /* ===================== GRID ===================== */
     .studio {
       flex: 1 1 auto;
       min-height: 0;
       display: grid;
-      grid-template-columns: 372px minmax(0, 1fr);
-      gap: 14px;
+      grid-template-columns: 368px minmax(0, 1fr);
+      gap: 12px;
     }
 
     .panel {
@@ -507,7 +539,12 @@ HTML_PAGE = r"""<!DOCTYPE html>
       border-radius: var(--r-xl);
       box-shadow: var(--shadow);
       backdrop-filter: blur(22px);
-      padding: 16px;
+      padding: 15px;
+      overflow: hidden;
+    }
+
+    /* Sol panel: masaustunde asla kaydirma yok */
+    .panel.deck {
       overflow: hidden;
     }
 
@@ -517,7 +554,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
     .panel-title h2 {
       font-family: var(--font-display);
@@ -537,16 +574,13 @@ HTML_PAGE = r"""<!DOCTYPE html>
     .deck-body {
       flex: 1 1 auto;
       min-height: 0;
-      overflow-y: auto;
-      overflow-x: hidden;
+      overflow: hidden;           /* MASAUSTU: kaydirma YOK */
       display: flex;
       flex-direction: column;
-      gap: 13px;
-      padding-right: 3px;
-      -webkit-overflow-scrolling: touch;
+      gap: 9px;
     }
 
-    .field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+    .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 
     .label-row {
       display: flex;
@@ -554,19 +588,20 @@ HTML_PAGE = r"""<!DOCTYPE html>
       justify-content: space-between;
       gap: 8px;
       min-width: 0;
+      height: 17px;
     }
     .label-row > span:first-child {
-      font-size: 10.5px;
+      font-size: 10px;
       font-weight: 600;
-      letter-spacing: 0.1em;
+      letter-spacing: 0.09em;
       text-transform: uppercase;
       color: var(--ink-2);
     }
 
     .badge {
       font-family: var(--font-mono);
-      font-size: 10px;
-      padding: 3px 9px;
+      font-size: 9.5px;
+      padding: 2px 8px;
       border-radius: 99px;
       background: var(--gold-soft);
       border: 1px solid var(--gold-line);
@@ -581,11 +616,11 @@ HTML_PAGE = r"""<!DOCTYPE html>
     }
 
     /* Frames */
-    .frames { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .frames { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
     .dropzone {
       position: relative;
-      min-height: 88px;
+      min-height: 70px;
       border-radius: var(--r-md);
       border: 1px dashed var(--hairline-2);
       background: var(--surface-3);
@@ -593,8 +628,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 3px;
-      padding: 9px;
+      gap: 2px;
+      padding: 7px;
       cursor: pointer;
       overflow: hidden;
       transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease), transform var(--dur) var(--ease);
@@ -606,16 +641,16 @@ HTML_PAGE = r"""<!DOCTYPE html>
     }
     .dropzone input { display: none; }
     .dropzone .dz-icon {
-      width: 26px; height: 26px;
-      border-radius: 8px;
+      width: 22px; height: 22px;
+      border-radius: 7px;
       display: grid; place-items: center;
       background: var(--gold-soft);
       color: var(--gold);
-      margin-bottom: 2px;
+      margin-bottom: 1px;
     }
-    .dropzone .dz-icon svg { width: 14px; height: 14px; }
-    .dropzone .dz-title { font-size: 11.5px; font-weight: 600; }
-    .dropzone .dz-sub { font-size: 9.5px; color: var(--ink-3); font-family: var(--font-mono); }
+    .dropzone .dz-icon svg { width: 12px; height: 12px; }
+    .dropzone .dz-title { font-size: 11px; font-weight: 600; }
+    .dropzone .dz-sub { font-size: 9px; color: var(--ink-3); font-family: var(--font-mono); }
 
     .dropzone .preview {
       position: absolute;
@@ -625,14 +660,14 @@ HTML_PAGE = r"""<!DOCTYPE html>
     }
     .dropzone .overlay {
       position: absolute;
-      left: 6px; right: 6px; bottom: 6px;
+      left: 5px; right: 5px; bottom: 5px;
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
-      padding: 4px 7px;
-      border-radius: 7px;
+      padding: 3px 6px;
+      border-radius: 6px;
       background: rgba(6, 7, 11, 0.82);
       backdrop-filter: blur(8px);
       font-family: var(--font-mono);
-      font-size: 9.5px;
+      font-size: 9px;
       color: #f2f4f9;
       z-index: 2;
     }
@@ -646,16 +681,18 @@ HTML_PAGE = r"""<!DOCTYPE html>
     /* Prompt */
     textarea {
       width: 100%;
-      min-height: 74px;
+      height: 62px;
+      min-height: 62px;
+      max-height: 62px;
       resize: none;
       background: var(--surface-3);
       border: 1px solid var(--hairline);
       border-radius: var(--r-md);
       color: var(--ink);
       font-family: var(--font-sans);
-      font-size: 13px;
-      line-height: 1.5;
-      padding: 10px 12px;
+      font-size: 12.5px;
+      line-height: 1.45;
+      padding: 9px 11px;
       outline: none;
       transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
     }
@@ -677,21 +714,28 @@ HTML_PAGE = r"""<!DOCTYPE html>
       cursor: pointer;
       transition: all var(--dur) var(--ease);
       white-space: nowrap;
+      line-height: 1.2;
     }
     .mini-btn:hover { border-color: var(--gold-line); color: var(--gold); }
     .mini-btn.done { border-color: rgba(61, 220, 151, 0.5); color: var(--ok); }
 
+    .mini-btn.danger:hover {
+      border-color: rgba(251, 113, 133, 0.55);
+      color: var(--bad);
+      background: var(--bad-soft);
+    }
+
     /* Pills */
-    .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pills { display: flex; flex-wrap: wrap; gap: 5px; }
     .pill {
       appearance: none;
       border: 1px solid var(--hairline);
       background: var(--surface-3);
       color: var(--ink-2);
       font-family: var(--font-mono);
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 500;
-      padding: 6px 11px;
+      padding: 5px 10px;
       border-radius: var(--r-sm);
       cursor: pointer;
       transition: all var(--dur) var(--ease);
@@ -704,20 +748,22 @@ HTML_PAGE = r"""<!DOCTYPE html>
       box-shadow: inset 0 0 0 1px var(--gold-line);
     }
 
-    /* Range */
+    /* Range — deger saga yasli */
     .range {
       display: flex;
       align-items: center;
-      gap: 12px;
-      padding: 8px 12px;
+      gap: 10px;
+      padding: 6px 11px;
       border-radius: var(--r-md);
       background: var(--surface-3);
       border: 1px solid var(--hairline);
+      width: 100%;
     }
     input[type="range"] {
       -webkit-appearance: none;
       appearance: none;
-      flex: 1;
+      flex: 1 1 auto;
+      min-width: 0;
       height: 4px;
       border-radius: 99px;
       background: linear-gradient(90deg, var(--gold) var(--fill, 33%), var(--hairline-2) var(--fill, 33%));
@@ -726,7 +772,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     }
     input[type="range"]::-webkit-slider-thumb {
       -webkit-appearance: none;
-      width: 15px; height: 15px;
+      width: 14px; height: 14px;
       border-radius: 50%;
       background: var(--gold-2);
       border: 2px solid var(--void);
@@ -736,7 +782,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     }
     input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.15); }
     input[type="range"]::-moz-range-thumb {
-      width: 14px; height: 14px;
+      width: 13px; height: 13px;
       border-radius: 50%;
       background: var(--gold-2);
       border: 2px solid var(--void);
@@ -744,11 +790,13 @@ HTML_PAGE = r"""<!DOCTYPE html>
     }
     .range-val {
       font-family: var(--font-mono);
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 600;
       color: var(--gold);
-      min-width: 40px;
+      min-width: 44px;
       text-align: right;
+      margin-left: auto;
+      flex: 0 0 auto;
     }
 
     /* Toggle */
@@ -756,24 +804,24 @@ HTML_PAGE = r"""<!DOCTYPE html>
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding: 10px 12px;
+      gap: 10px;
+      padding: 8px 11px;
       border-radius: var(--r-md);
       background: var(--surface-3);
       border: 1px solid var(--hairline);
     }
     .toggle-info { min-width: 0; }
-    .toggle-info strong { display: block; font-size: 12px; font-weight: 600; }
+    .toggle-info strong { display: block; font-size: 11.5px; font-weight: 600; }
     .toggle-info span {
       display: block;
       font-family: var(--font-mono);
-      font-size: 9.5px;
+      font-size: 9px;
       color: var(--ink-3);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .switch { position: relative; width: 40px; height: 22px; flex: 0 0 40px; }
+    .switch { position: relative; width: 38px; height: 21px; flex: 0 0 38px; }
     .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
     .switch .track {
       position: absolute; inset: 0;
@@ -785,29 +833,29 @@ HTML_PAGE = r"""<!DOCTYPE html>
     .switch .track::before {
       content: "";
       position: absolute;
-      width: 16px; height: 16px;
+      width: 15px; height: 15px;
       left: 3px; top: 3px;
       border-radius: 50%;
       background: var(--ink);
       transition: transform var(--dur) var(--ease), background var(--dur) var(--ease);
     }
     .switch input:checked + .track { background: var(--gold-line); }
-    .switch input:checked + .track::before { transform: translateX(18px); background: var(--gold-2); }
+    .switch input:checked + .track::before { transform: translateX(17px); background: var(--gold-2); }
 
     /* Generate */
-    .deck-footer { flex: 0 0 auto; padding-top: 12px; }
+    .deck-footer { flex: 0 0 auto; padding-top: 10px; }
 
     .generate {
       width: 100%;
       border: 0;
       border-radius: var(--r-lg);
-      padding: 13px 18px;
+      padding: 12px 18px;
       display: flex;
       align-items: center;
       justify-content: center;
       gap: 9px;
       font-family: var(--font-sans);
-      font-size: 13.5px;
+      font-size: 13px;
       font-weight: 700;
       letter-spacing: 0.01em;
       color: #0a0b10;
@@ -816,7 +864,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       box-shadow: 0 12px 30px var(--gold-soft);
       transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease), opacity var(--dur) var(--ease);
     }
-    .generate svg { width: 16px; height: 16px; }
+    .generate svg { width: 15px; height: 15px; }
     .generate:hover:not(:disabled) {
       transform: translateY(-1.5px);
       box-shadow: 0 16px 38px var(--gold-soft);
@@ -831,7 +879,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      margin-bottom: 12px;
+      margin-bottom: 11px;
       min-width: 0;
     }
 
@@ -851,7 +899,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       font-family: var(--font-sans);
       font-size: 12px;
       font-weight: 600;
-      padding: 7px 15px;
+      padding: 6px 14px;
       border-radius: var(--r-sm);
       cursor: pointer;
       display: inline-flex;
@@ -875,11 +923,13 @@ HTML_PAGE = r"""<!DOCTYPE html>
       color: var(--ink);
     }
 
+    .head-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
+
     .ghost-link {
       display: inline-flex;
       align-items: center;
       gap: 7px;
-      padding: 8px 13px;
+      padding: 7px 12px;
       border-radius: var(--r-sm);
       border: 1px solid var(--gold-line);
       background: var(--gold-soft);
@@ -888,12 +938,36 @@ HTML_PAGE = r"""<!DOCTYPE html>
       font-weight: 600;
       text-decoration: none;
       white-space: nowrap;
+      cursor: pointer;
       transition: all var(--dur) var(--ease);
     }
     .ghost-link:hover { background: var(--gold-line); color: var(--void); }
     .ghost-link svg { width: 14px; height: 14px; }
 
-    .view { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 11px; }
+    .ghost-danger {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: var(--r-sm);
+      border: 1px solid var(--hairline);
+      background: transparent;
+      color: var(--ink-3);
+      font-size: 11.5px;
+      font-weight: 600;
+      font-family: var(--font-sans);
+      white-space: nowrap;
+      cursor: pointer;
+      transition: all var(--dur) var(--ease);
+    }
+    .ghost-danger:hover {
+      border-color: rgba(251, 113, 133, 0.5);
+      color: var(--bad);
+      background: var(--bad-soft);
+    }
+    .ghost-danger svg { width: 13px; height: 13px; }
+
+    .view { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
 
     /* Cinema */
     .cinema {
@@ -921,7 +995,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 
     .empty {
       text-align: center;
-      padding: 24px;
+      padding: 20px;
       max-width: 430px;
     }
     .empty .tagline {
@@ -931,24 +1005,24 @@ HTML_PAGE = r"""<!DOCTYPE html>
       letter-spacing: 0.18em;
       text-transform: uppercase;
       color: var(--gold);
-      padding: 5px 12px;
+      padding: 4px 11px;
       border-radius: 99px;
       border: 1px solid var(--gold-line);
       background: var(--gold-soft);
-      margin-bottom: 14px;
+      margin-bottom: 12px;
     }
     .empty h3 {
       font-family: var(--font-display);
-      font-size: 23px;
+      font-size: 22px;
       font-weight: 700;
       letter-spacing: -0.02em;
-      margin-bottom: 8px;
+      margin-bottom: 7px;
     }
     .empty p { font-size: 12.5px; color: var(--ink-2); }
 
     .loader {
-      width: 44px; height: 44px;
-      margin: 0 auto 14px;
+      width: 42px; height: 42px;
+      margin: 0 auto 12px;
       border-radius: 50%;
       border: 2.5px solid var(--hairline-2);
       border-top-color: var(--gold);
@@ -961,10 +1035,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
       flex: 0 0 auto;
       display: grid;
       grid-template-columns: repeat(5, 1fr);
-      gap: 7px;
+      gap: 6px;
     }
     .step {
-      padding: 8px 11px;
+      padding: 7px 10px;
       border-radius: var(--r-sm);
       border: 1px solid var(--hairline);
       background: var(--surface-3);
@@ -996,7 +1070,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     /* Bottom dock */
     .dock {
       flex: 0 0 auto;
-      height: 132px;
+      height: 136px;
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 10px;
@@ -1011,12 +1085,14 @@ HTML_PAGE = r"""<!DOCTYPE html>
       border: 1px solid var(--hairline);
       background: var(--surface-3);
       padding: 9px 11px;
+      overflow: hidden;
     }
     .dock-head {
       flex: 0 0 auto;
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 8px;
       font-family: var(--font-mono);
       font-size: 9px;
       letter-spacing: 0.14em;
@@ -1037,7 +1113,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 
     /* Task cards */
     .task {
-      padding: 8px 10px;
+      padding: 7px 9px;
       border-radius: var(--r-sm);
       border: 1px solid var(--hairline);
       background: var(--surface-2);
@@ -1069,13 +1145,14 @@ HTML_PAGE = r"""<!DOCTYPE html>
     .t.ok { background: var(--ok-soft); color: var(--ok); }
     .t.bad { background: var(--bad-soft); color: var(--bad); }
     .task-text {
-      margin-top: 6px;
+      margin-top: 5px;
       font-size: 11.5px;
       color: var(--ink);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .task-actions { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
 
     /* Console */
     .console {
@@ -1139,7 +1216,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 
     /* ===================== RESPONSIVE ===================== */
     @media (max-width: 1180px) {
-      .studio { grid-template-columns: 332px minmax(0, 1fr); }
+      .studio { grid-template-columns: 330px minmax(0, 1fr); }
       .chip.hide-md { display: none; }
     }
 
@@ -1147,11 +1224,12 @@ HTML_PAGE = r"""<!DOCTYPE html>
       .shell { height: auto; min-height: 100vh; overflow: visible; padding: 14px; }
       .studio { grid-template-columns: minmax(0, 1fr); }
       .panel { overflow: visible; }
-      .deck-body { overflow: visible; padding-right: 0; }
+      .deck-body { overflow: visible; }
       .cinema { flex: none; aspect-ratio: 16 / 9; min-height: 240px; }
       .dock { height: auto; grid-template-columns: minmax(0, 1fr); }
-      .dock-box { max-height: 156px; }
+      .dock-box { max-height: 168px; }
       .stepper { grid-template-columns: repeat(3, 1fr); }
+      textarea { height: 74px; max-height: 74px; }
     }
 
     @media (max-width: 720px) {
@@ -1159,11 +1237,12 @@ HTML_PAGE = r"""<!DOCTYPE html>
       .topbar { flex-wrap: wrap; row-gap: 10px; }
       .brand-text h1 { font-size: 17px; }
       .brand-mark { width: 34px; height: 34px; flex: 0 0 34px; border-radius: 10px; }
-      .top-right { width: 100%; justify-content: space-between; }
+      .top-right { width: 100%; justify-content: flex-start; padding-right: 48px; margin-left: 0; }
+      .icon-btn.theme-fixed { top: 0; right: 0; }
       .chip b { max-width: 96px; }
       .panel { padding: 13px; border-radius: 16px; }
       .frames { gap: 8px; }
-      .dropzone { min-height: 80px; }
+      .dropzone { min-height: 78px; }
       .stepper { grid-template-columns: repeat(2, 1fr); }
       .stage-head { flex-wrap: wrap; }
       .tabs { width: 100%; }
@@ -1178,6 +1257,35 @@ HTML_PAGE = r"""<!DOCTYPE html>
       .cinema { min-height: 190px; }
     }
 
+    /* Masaustu kisa ekran (ornek 1366x768): dikey alani daha da sikistir */
+    @media (min-width: 1025px) and (max-height: 800px) {
+      .shell { padding: 10px 16px 12px; gap: 9px; }
+      .topbar { padding-bottom: 9px; }
+      .panel { padding: 12px 13px; }
+      .panel-title { margin-bottom: 8px; }
+      .panel-title h2 { font-size: 14px; }
+      .deck-body { gap: 7px; }
+      .dropzone { min-height: 62px; }
+      .dropzone .dz-icon { width: 19px; height: 19px; }
+      textarea { height: 54px; min-height: 54px; max-height: 54px; font-size: 12px; }
+      .range { padding: 5px 10px; }
+      .toggle-row { padding: 6px 10px; }
+      .deck-footer { padding-top: 8px; }
+      .generate { padding: 11px 16px; font-size: 12.5px; }
+      .dock { height: 118px; }
+      .cinema { min-height: 0; }
+      .empty h3 { font-size: 19px; }
+    }
+
+    @media (min-width: 1025px) and (max-height: 680px) {
+      .brand-text .eyebrow { display: none; }
+      .frames .dz-sub { display: none; }
+      .dropzone { min-height: 54px; }
+      textarea { height: 46px; min-height: 46px; max-height: 46px; }
+      .dock { height: 100px; }
+      .step { padding: 5px 8px; font-size: 9.5px; }
+    }
+
     @media (prefers-reduced-motion: reduce) {
       * { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
     }
@@ -1189,7 +1297,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
     <header class="topbar">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
-          <!-- App / brand mark (same artwork as favicon) -->
           <svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
             <defs>
               <linearGradient id="markGrad" x1="0" y1="0" x2="1" y2="1">
@@ -1226,21 +1333,22 @@ HTML_PAGE = r"""<!DOCTYPE html>
           </svg>
           <b id="timerBadge">0s</b>
         </div>
-        <button class="icon-btn" id="themeToggle" type="button" aria-label="Temayı değiştir" title="Tema değiştir">
-          <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
-          </svg>
-          <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="4.2"/>
-            <path d="M12 2v2.4M12 19.6V22M2 12h2.4M19.6 12H22M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M4.9 19.1l1.7-1.7M17.4 6.6l1.7-1.7"/>
-          </svg>
-        </button>
       </div>
+
+      <button class="icon-btn theme-fixed" id="themeToggle" type="button" aria-label="Temayı değiştir" title="Tema değiştir">
+        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+        </svg>
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="4.2"/>
+          <path d="M12 2v2.4M12 19.6V22M2 12h2.4M19.6 12H22M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M4.9 19.1l1.7-1.7M17.4 6.6l1.7-1.7"/>
+        </svg>
+      </button>
     </header>
 
     <main class="studio">
       <!-- CONTROL DECK -->
-      <section class="panel">
+      <section class="panel deck">
         <div class="panel-title">
           <h2>Üretim Masası</h2>
           <span class="kicker">Setup</span>
@@ -1356,12 +1464,21 @@ HTML_PAGE = r"""<!DOCTYPE html>
               Galeri <span class="count" id="galleryCount">0</span>
             </button>
           </div>
-          <a class="ghost-link hidden" id="downloadBtn" href="#" download>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 3v12M7 11l5 5 5-5M4 21h16"/>
-            </svg>
-            MP4 İndir
-          </a>
+
+          <div class="head-actions">
+            <button type="button" class="ghost-danger" id="clearAllBtn" title="Tüm görevleri ve videoları kaldır">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>
+              </svg>
+              Tümünü Kaldır
+            </button>
+            <a class="ghost-link hidden" id="downloadBtn" href="#" download>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3v12M7 11l5 5 5-5M4 21h16"/>
+              </svg>
+              MP4 İndir
+            </a>
+          </div>
         </div>
 
         <!-- STAGE VIEW -->
@@ -1473,7 +1590,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
             document.execCommand("copy");
             document.body.removeChild(ta);
           }
-          if (btn) {
+          if (btn && btn.dataset.label !== "icon") {
             const orig = btn.textContent;
             btn.textContent = "Kopyalandı ✓";
             btn.classList.add("done");
@@ -1665,6 +1782,44 @@ HTML_PAGE = r"""<!DOCTYPE html>
         }
       }
 
+      /* ---------- Delete ---------- */
+      async function deleteJob(jobId) {
+        try {
+          const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { method: "DELETE" });
+          if (!res.ok) return;
+          if (state.selectedJobId === jobId) state.selectedJobId = null;
+          await syncJobs();
+        } catch (e) {}
+      }
+
+      async function deleteAllJobs() {
+        const active = state.jobs.some((j) => j.status === "running" || j.status === "queued");
+        const msg = active
+          ? "Çalışan bir üretim var. Tüm görevleri ve videoları kaldırmak istediğine emin misin?"
+          : "Tüm görevler ve indirilen videolar kalıcı olarak kaldırılsın mı?";
+        if (!window.confirm(msg)) return;
+        try {
+          await fetch("/api/jobs", { method: "DELETE" });
+        } catch (e) {}
+        state.selectedJobId = null;
+        await syncJobs();
+        resetStageToIdle();
+      }
+
+      function resetStageToIdle() {
+        const vid = el("resultVideo");
+        vid.classList.add("hidden");
+        vid.removeAttribute("data-src");
+        vid.removeAttribute("src");
+        el("downloadBtn").classList.add("hidden");
+        el("loadingStage").classList.add("hidden");
+        el("emptyStage").classList.remove("hidden");
+        el("consoleBox").innerHTML = "<div>[hazır] Stüdyo başlatıldı.</div>";
+        el("timerBadge").textContent = "0s";
+        updateStepper("auth", "idle");
+        document.querySelectorAll(".step").forEach((s) => s.classList.remove("active", "done", "error"));
+      }
+
       /* ---------- Task cards ---------- */
       function renderTasks(jobs) {
         const list = el("taskList");
@@ -1688,7 +1843,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
                   <span class="t">${escapeHtml(j.resolution)}</span>
                   <span class="t">${j.duration}sn</span>
                 </div>
-                <button type="button" class="mini-btn" data-copy="${j.id}">Kopyala</button>
+                <div class="task-actions">
+                  <button type="button" class="mini-btn" data-copy="${j.id}">Kopyala</button>
+                  <button type="button" class="mini-btn danger" data-del="${j.id}" aria-label="Görevi kaldır" title="Görevi kaldır">Kaldır</button>
+                </div>
               </div>
               <div class="task-text" title="${escapeHtml(j.prompt)}">${escapeHtml(j.prompt)}</div>
             </div>`;
@@ -1696,7 +1854,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 
         list.querySelectorAll(".task").forEach((card) => {
           card.addEventListener("click", (e) => {
-            if (e.target.closest("[data-copy]")) return;
+            if (e.target.closest("[data-copy]") || e.target.closest("[data-del]")) return;
             state.selectedJobId = card.dataset.job;
             const job = state.jobs.find((x) => x.id === state.selectedJobId);
             renderSelected(job);
@@ -1709,6 +1867,21 @@ HTML_PAGE = r"""<!DOCTYPE html>
             e.stopPropagation();
             const job = state.jobs.find((x) => x.id === btn.dataset.copy);
             if (job) copyText(job.prompt, btn);
+          });
+        });
+
+        list.querySelectorAll("[data-del]").forEach((btn) => {
+          btn.addEventListener("click", async (e) => {
+            e.stopPropagation();
+            const id = btn.dataset.del;
+            const job = state.jobs.find((x) => x.id === id);
+            const running = job && (job.status === "running" || job.status === "queued");
+            const msg = running
+              ? "Bu üretim hâlâ çalışıyor. Görevi kaldırmak istediğine emin misin?"
+              : "Bu görev ve üretilmiş videosu kaldırılsın mı?";
+            if (!window.confirm(msg)) return;
+            await deleteJob(id);
+            if (state.selectedJobId === id) resetStageToIdle();
           });
         });
       }
@@ -1739,7 +1912,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
               <div class="card-prompt" title="${escapeHtml(j.prompt)}">${escapeHtml(j.prompt)}</div>
               <div class="card-foot">
                 <button type="button" class="mini-btn" data-gcopy="${j.id}">Prompt Kopyala</button>
-                <a class="ghost-link" href="${j.local_videos[0]}" download>MP4 İndir</a>
+                <div class="task-actions">
+                  <a class="ghost-link" href="${j.local_videos[0]}" download>MP4 İndir</a>
+                  <button type="button" class="mini-btn danger" data-gdel="${j.id}" title="Üretimi kaldır">Kaldır</button>
+                </div>
               </div>
             </div>
           </article>`).join("");
@@ -1748,6 +1924,15 @@ HTML_PAGE = r"""<!DOCTYPE html>
           btn.addEventListener("click", () => {
             const job = state.jobs.find((x) => x.id === btn.dataset.gcopy);
             if (job) copyText(job.prompt, btn);
+          });
+        });
+
+        grid.querySelectorAll("[data-gdel]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const id = btn.dataset.gdel;
+            if (!window.confirm("Bu üretim ve indirilen video dosyası kalıcı olarak kaldırılsın mı?")) return;
+            await deleteJob(id);
+            if (state.selectedJobId === id) resetStageToIdle();
           });
         });
       }
@@ -1770,6 +1955,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
           if (selected) {
             state.selectedJobId = selected.id;
             renderSelected(selected);
+          } else {
+            resetStageToIdle();
           }
 
           renderTasks(jobs);
@@ -1819,6 +2006,9 @@ HTML_PAGE = r"""<!DOCTYPE html>
           btn.disabled = false;
         }
       });
+
+      /* ---------- Clear all ---------- */
+      el("clearAllBtn").addEventListener("click", deleteAllJobs);
 
       /* ---------- Boot ---------- */
       window.addEventListener("DOMContentLoaded", async () => {
@@ -1927,6 +2117,26 @@ def api_job_status(job_id):
         if not job:
             return jsonify({"error": "Job bulunamadi"}), 404
         return jsonify(serialize_job(job))
+
+
+@app.route("/api/jobs/<job_id>", methods=["DELETE"])
+def api_job_delete(job_id):
+    with JOBS_LOCK:
+        job = JOBS.pop(job_id, None)
+    if not job:
+        return jsonify({"error": "Job bulunamadi"}), 404
+    delete_job_assets(job)
+    return jsonify({"deleted": job_id})
+
+
+@app.route("/api/jobs", methods=["DELETE"])
+def api_jobs_clear():
+    with JOBS_LOCK:
+        jobs = list(JOBS.values())
+        JOBS.clear()
+    for job in jobs:
+        delete_job_assets(job)
+    return jsonify({"deleted": len(jobs)})
 
 
 @app.route("/videos/<path:filename>")
