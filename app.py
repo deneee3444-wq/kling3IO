@@ -570,18 +570,18 @@ HTML_PAGE = r"""<!DOCTYPE html>
     }
 
     /* ===================== CONTROL DECK ===================== */
-    /* Form panelin tum dikey alanini DOLDURUR (bosluk yutma burada) */
+    /* Form panelin tum dikey alanini doldurur; bosluk asla tek yerde birikmez */
     .deck-body {
       flex: 1 1 auto;
       min-height: 0;
       overflow: hidden;
       display: flex;
       flex-direction: column;
-      justify-content: space-between;   /* alanlar yukaridan asagiya esit dagilir */
+      justify-content: space-between;   /* alanlar arasina esit hafif bosluk */
       gap: 0;
     }
 
-    /* Alanlar esnemesin ama aralarindaki bosluk esit dagilsin */
+    /* Alanlar esnemesin; aralarindaki bosluk esit dagilsin */
     .deck-body > * { flex: 0 0 auto; }
 
     .field {
@@ -861,7 +861,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     .switch input:checked + .track { background: var(--gold-line); }
     .switch input:checked + .track::before { transform: translateX(17px); background: var(--gold-2); }
 
-    /* Buton formun HEMEN altinda — footer bosluk yutmaz */
+    /* Buton formun HEMEN altinda, hafif boslukla */
     .deck-footer {
       flex: 0 0 auto;
       margin-top: 0;
