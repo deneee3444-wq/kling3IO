@@ -134,7 +134,7 @@ def run_generation_job(
         session_res.raise_for_status()
         user_id = session_res.json().get("data", {}).get("user", {}).get("id")
 
-        # 6. Kredi bilgisi
+        # 6. Kredi bilgisi (fiyat hesaplamasina dahil edilmez)
         credits_res = kling_session.get(
             f"{kling3IO.KLING_API_BASE}/api/credits/me",
             params={"sessionUserId": user_id, "verify": 1, "refresh": 1, "_": int(time.time() * 1000)},
@@ -571,16 +571,16 @@ HTML_PAGE = r"""<!DOCTYPE html>
     }
 
     /* ===================== CONTROL DECK ===================== */
+    /* Form govdesi: yuksekligi icerige gore, bosluk YUTMAZ */
     .deck-body {
-      flex: 1 1 auto;
-      min-height: 0;
-      overflow: hidden;           /* MASAUSTU: kaydirma YOK */
+      flex: 0 0 auto;
+      overflow: hidden;
       display: flex;
       flex-direction: column;
       gap: 8px;
     }
 
-    /* Hicbir alan dikeyde esnemez; bosluk butonun ustunde birikmez */
+    /* Hicbir alan dikeyde esnemez */
     .deck-body > * { flex: 0 0 auto; }
 
     .field {
@@ -860,7 +860,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     .switch input:checked + .track { background: var(--gold-line); }
     .switch input:checked + .track::before { transform: translateX(17px); background: var(--gold-2); }
 
-    /* Generate */
+    /* Generate — formun HEMEN altina yapisir, ustunde bosluk olusmaz */
     .deck-footer { flex: 0 0 auto; padding-top: 8px; }
 
     .generate {
@@ -883,12 +883,31 @@ HTML_PAGE = r"""<!DOCTYPE html>
       transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease), opacity var(--dur) var(--ease);
     }
     .generate svg { width: 15px; height: 15px; }
+    .generate .label { white-space: nowrap; }
     .generate:hover:not(:disabled) {
       transform: translateY(-1.5px);
       box-shadow: 0 16px 38px var(--gold-soft);
     }
     .generate:active:not(:disabled) { transform: translateY(0); }
-    .generate:disabled { opacity: 0.5; cursor: not-allowed; }
+    .generate:disabled { cursor: progress; opacity: 0.94; }
+
+    /* Loading durumu: buton icinde donen spinner */
+    .generate .spinner {
+      width: 15px; height: 15px;
+      border-radius: 50%;
+      border: 2px solid rgba(10, 11, 16, 0.28);
+      border-top-color: #0a0b10;
+      animation: spin 0.7s linear infinite;
+      flex: 0 0 15px;
+      display: none;
+    }
+    .generate.loading .spinner { display: block; }
+    .generate.loading .icon-play { display: none; }
+    .generate.loading { animation: btnPulse 1.6s var(--ease) infinite; }
+    @keyframes btnPulse {
+      0%, 100% { box-shadow: 0 12px 30px var(--gold-soft); }
+      50% { box-shadow: 0 16px 44px var(--gold-line); }
+    }
 
     /* ===================== STAGE ===================== */
     .stage-head {
@@ -1342,12 +1361,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
           <span class="pulse"></span>
           <b id="emailBadge">Yeni oturum hazır</b>
         </div>
-        <div class="chip gold">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
-          </svg>
-          <b id="creditBadge">—</b>
-        </div>
         <div class="chip">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/>
@@ -1420,7 +1433,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
           <div class="field">
             <div class="label-row">
               <span>Çözünürlük</span>
-              <span class="badge violet" id="costBadge">42 kredi</span>
             </div>
             <div class="pills" id="resPills">
               <button type="button" class="pill on" data-res="480P">480P</button>
@@ -1466,10 +1478,11 @@ HTML_PAGE = r"""<!DOCTYPE html>
 
         <div class="deck-footer">
           <button type="submit" form="genForm" class="generate" id="submitBtn">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <span class="spinner" aria-hidden="true"></span>
+            <svg class="icon-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M5 3l14 9-14 9V3z"/>
             </svg>
-            <span>Sahneyi Üret</span>
+            <span class="label">Sahneyi Üret</span>
           </button>
         </div>
       </section>
@@ -1555,7 +1568,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
     (function () {
       "use strict";
 
-      const RATES = { "480P": 7, "720P": 13, "1080P": 25 };
       const STEP_ORDER = ["auth", "upload", "submit", "polling", "download", "done"];
       const el = (id) => document.getElementById(id);
 
@@ -1568,6 +1580,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
         selectedJobId: null,
         jobs: [],
         pollTimer: null,
+        busy: false,
       };
 
       /* ---------- Theme ---------- */
@@ -1628,7 +1641,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
         copyText(el("promptInput").value, e.currentTarget);
       });
 
-      /* ---------- Mode + cost ---------- */
+      /* ---------- Mode ---------- */
       function updateMode() {
         const hasStart = !!state.startFile;
         const hasEnd = !!state.endFile;
@@ -1639,18 +1652,12 @@ HTML_PAGE = r"""<!DOCTYPE html>
         el("modeBadge").textContent = label;
       }
 
-      function updateCost() {
-        const rate = RATES[state.resolution] || 7;
-        el("costBadge").textContent = `${state.duration * rate} kredi`;
-      }
-
       /* ---------- Pills ---------- */
       el("resPills").addEventListener("click", (e) => {
         const btn = e.target.closest(".pill");
         if (!btn) return;
         state.resolution = btn.dataset.res;
         el("resPills").querySelectorAll(".pill").forEach((b) => b.classList.toggle("on", b === btn));
-        updateCost();
       });
 
       el("ratioPills").addEventListener("click", (e) => {
@@ -1670,7 +1677,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
         slider.style.setProperty("--fill", pct + "%");
         el("durationVal").textContent = val + " sn";
         state.duration = val;
-        updateCost();
       }
       slider.addEventListener("input", paintSlider);
       paintSlider();
@@ -1745,12 +1751,21 @@ HTML_PAGE = r"""<!DOCTYPE html>
         });
       }
 
+      /* ---------- Submit button loading state ---------- */
+      function setBusy(on, text) {
+        state.busy = !!on;
+        const btn = el("submitBtn");
+        btn.classList.toggle("loading", state.busy);
+        btn.disabled = state.busy;
+        const label = btn.querySelector(".label");
+        if (label) label.textContent = state.busy ? (text || "Üretiliyor...") : "Sahneyi Üret";
+      }
+
       /* ---------- Selected job render ---------- */
       function renderSelected(job) {
         if (!job) return;
 
         if (job.email) el("emailBadge").textContent = job.email;
-        if (job.credits !== null && job.credits !== undefined) el("creditBadge").textContent = job.credits;
         el("timerBadge").textContent = (job.elapsed || 0) + "s";
         updateStepper(job.step, job.status);
 
@@ -1764,6 +1779,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
             }).join("")
           : "<div>[hazır] Bekleniyor...</div>";
         box.scrollTop = box.scrollHeight;
+
+        const activeNow = job.status === "running" || job.status === "queued";
+        if (activeNow) setBusy(true, job.step === "polling" ? "Render ediliyor..." : "Üretiliyor...");
+        else setBusy(false);
 
         const vid = el("resultVideo");
         const dl = el("downloadBtn");
@@ -1825,6 +1844,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
         state.selectedJobId = null;
         await syncJobs();
         resetStageToIdle();
+        setBusy(false);
       }
 
       function resetStageToIdle() {
@@ -1969,6 +1989,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
           const active = jobs.filter((j) => j.status === "running" || j.status === "queued");
           el("activeCount").textContent = String(active.length);
 
+          if (!state.busy && active.length) setBusy(true, "Üretiliyor...");
+
           if (!state.selectedJobId && jobs.length) {
             state.selectedJobId = (active[0] || jobs[0]).id;
           }
@@ -1983,9 +2005,12 @@ HTML_PAGE = r"""<!DOCTYPE html>
           renderTasks(jobs);
           renderGallery(jobs);
 
-          if (!active.length && state.pollTimer) {
-            clearInterval(state.pollTimer);
-            state.pollTimer = null;
+          if (!active.length) {
+            setBusy(false);
+            if (state.pollTimer) {
+              clearInterval(state.pollTimer);
+              state.pollTimer = null;
+            }
           }
         } catch (err) {
           console.error(err);
@@ -1999,8 +2024,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
       /* ---------- Submit ---------- */
       el("genForm").addEventListener("submit", async (e) => {
         e.preventDefault();
-        const btn = el("submitBtn");
-        btn.disabled = true;
+        if (state.busy) return;
+        setBusy(true, "Üretiliyor...");
 
         try {
           const fd = new FormData();
@@ -2016,6 +2041,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
           const data = await res.json();
           if (!res.ok) {
             alert(data.error || "İstek başlatılamadı.");
+            setBusy(false);
             return;
           }
           state.selectedJobId = data.job_id;
@@ -2023,8 +2049,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
           ensurePolling();
         } catch (err) {
           alert("İstek gönderilemedi: " + err);
-        } finally {
-          btn.disabled = false;
+          setBusy(false);
         }
       });
 
@@ -2034,7 +2059,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
       /* ---------- Boot ---------- */
       window.addEventListener("DOMContentLoaded", async () => {
         updateMode();
-        updateCost();
         await syncJobs();
         if (state.jobs.some((j) => j.status === "running" || j.status === "queued")) {
           ensurePolling();
